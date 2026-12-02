@@ -128,9 +128,12 @@ def render_pages(
 
 
 def extract(
-    data: bytes, filename: str, server_content_type: str | None = None
+    data: bytes, filename: str, server_content_type: str | None = None, *, layout: bool = False
 ) -> ExtractedDocument:
-    """Extract text and metadata. Never raises for a malformed or text-free document."""
+    """Extract text and metadata. Never raises for a malformed or text-free document.
+
+    `layout` keeps each page as it looks: a letterhead's right-hand block stays to the
+    right, table cells stay under their headers. Plain text runs every line together."""
     mime_type = guess_mime_type(filename, server_content_type)
     content_hash = sha256(data)
     size = len(data)
@@ -156,14 +159,14 @@ def extract(
         logger.warning("Could not read PDF %r: %s", filename, exc)
         return build(page_count=None, text="", text_error=f"This PDF couldn't be read: {exc}")
 
-    text = _extract_text(reader, filename)
+    text = _extract_text(reader, filename, layout=layout)
     if len(text) < MIN_MEANINGFUL_TEXT_CHARS:
         return build(page_count=page_count, text=text, text_error=NO_TEXT_LAYER_MESSAGE)
 
     return build(page_count=page_count, text=text[:READ_TEXT_CHARS], text_error=None)
 
 
-def _extract_text(reader: PdfReader, filename: str) -> str:
+def _extract_text(reader: PdfReader, filename: str, *, layout: bool = False) -> str:
     """Concatenate page text, stopping once we have enough for the prompt.
 
     A single unreadable page does not sink the document: scanners produce mixed files, and
@@ -173,7 +176,11 @@ def _extract_text(reader: PdfReader, filename: str) -> str:
     total = 0
     for index, page in enumerate(reader.pages):
         try:
-            page_text = page.extract_text() or ""
+            page_text = (
+                squeeze_layout(page.extract_text(extraction_mode="layout") or "")
+                if layout
+                else page.extract_text() or ""
+            )
         except Exception as exc:  # noqa: BLE001 - pypdf raises broadly on damaged pages
             logger.debug("Page %d of %r failed to extract: %s", index, filename, exc)
             continue
@@ -182,3 +189,35 @@ def _extract_text(reader: PdfReader, filename: str) -> str:
         if total >= READ_TEXT_CHARS:
             break
     return "\n".join(parts).strip()
+
+
+# Gaps wider than this are cut down to it: still plainly a gap between columns.
+LAYOUT_GAP = 3
+
+
+def squeeze_layout(page: str) -> str:
+    """Narrow a layout page without moving anything out of line.
+
+    pypdf pads to the page's width, which about trebles the characters and so cuts the
+    text a configuration's `max_text_chars` can take to a third. Only columns that are blank
+    on every line are dropped, and only beyond LAYOUT_GAP in a row, so whatever lined up on
+    the page still lines up; the left margin goes entirely, as do runs of blank lines.
+    """
+    lines = [line.rstrip() for line in page.splitlines()]
+    width = max((len(line) for line in lines), default=0)
+    padded = [line.ljust(width) for line in lines]
+    keep: list[bool] = []
+    run = 0
+    started = False
+    for column in range(width):
+        blank = all(line[column] == " " for line in padded)
+        run = run + 1 if blank else 0
+        started = started or not blank
+        keep.append(not blank or (started and run <= LAYOUT_GAP))
+    squeezed = [
+        "".join(c for c, k in zip(line, keep, strict=True) if k).rstrip() for line in padded
+    ]
+    text = "\n".join(squeezed)
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    return text.strip("\n")

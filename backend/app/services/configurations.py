@@ -80,6 +80,7 @@ class ConfigurationInput:
     filing: StepInput
     reading_method: ReadingMethod = ReadingMethod.text_layer
     reading: StepInput = StepInput(max_tokens=ai.EXTRACTION_PARAMETERS.max_tokens)
+    reading_layout: bool = False
     filing_strategy: FilingStrategy = FilingStrategy.one_call
     folder_system_prompt: str | None = None
     max_examples: int = ai.MAX_SAMPLE_FILENAMES
@@ -270,6 +271,7 @@ def to_input(configuration: AiConfiguration) -> ConfigurationInput:
     return ConfigurationInput(
         name=configuration.name,
         reading_method=configuration.reading_method,
+        reading_layout=configuration.reading_layout,
         reading=StepInput(
             endpoint_id=configuration.reading_endpoint_id,
             model_name=configuration.reading_model_name,
@@ -298,6 +300,7 @@ def to_input(configuration: AiConfiguration) -> ConfigurationInput:
 
 def _apply(configuration: AiConfiguration, data: ConfigurationInput) -> None:
     configuration.reading_method = data.reading_method
+    configuration.reading_layout = data.reading_layout
     configuration.reading_endpoint_id = data.reading.endpoint_id
     configuration.reading_model_name = data.reading.model_name
     configuration.reading_system_prompt = data.reading.system_prompt
@@ -358,6 +361,9 @@ def _validated(
     return ConfigurationInput(
         name=name,
         reading_method=data.reading_method,
+        # Meaningless for the other methods; kept false there so two configurations that
+        # read the same way do not look different.
+        reading_layout=data.reading_layout and data.reading_method == ReadingMethod.text_layer,
         reading=reading,
         filing_strategy=data.filing_strategy,
         filing=filing,
@@ -437,6 +443,7 @@ class Plan:
     configuration_id: str
     configuration_name: str
     reading_method: ReadingMethod
+    reading_layout: bool
     # None when the method needs no model, or when the connection has gone.
     reading_step: ResolvedStep | None
     reading_system_prompt: str
@@ -457,6 +464,10 @@ class Plan:
         if self.reading_method == ReadingMethod.text_layer:
             parts: dict[str, object] = {"method": "text_layer", "searchable": searchable}
             label = "Text layer"
+            if self.reading_layout:
+                # Only when set, so the readings stored before the option keep their key.
+                parts["layout"] = True
+                label = "Text layer, with layout"
         elif self.reading_method == ReadingMethod.tesseract:
             parts = {"method": "tesseract"}
             label = "Tesseract"
@@ -489,6 +500,7 @@ def plan(session: Session, configuration: AiConfiguration) -> Plan:
         configuration_id=configuration.id,
         configuration_name=configuration.name,
         reading_method=configuration.reading_method,
+        reading_layout=configuration.reading_layout,
         reading_step=reading_step,
         reading_system_prompt=configuration.reading_system_prompt or BUILTIN.reading,
         reading_instructions=configuration.reading_instructions,
@@ -627,7 +639,12 @@ def _reading_preview(resolved: Plan) -> PreviewCall:
             system_prompt=None,
             user_prompt=None,
             note=(
-                "No model: the PDF's own text layer, or the searchable copy's when OCR made one."
+                "No model: the PDF's own text layer, or the searchable copy's when OCR made one"
+                + (
+                    ", laid out as on the page: columns side by side, tables aligned."
+                    if resolved.reading_layout
+                    else "."
+                )
             ),
         )
     if resolved.reading_method == ReadingMethod.tesseract:

@@ -1312,3 +1312,8 @@ meaningful. One line of "why" each; not a full ADR log.
   rather than a new proposal status: the To analyse group, retries and the estimate all keep
   working on `pending` unchanged, and switching it back on runs the backlog with no migration
   of statuses.
+- **Layout text is squeezed by whole columns** (SPEC 6.3a). pypdf's layout mode pads to the
+  page width, about 3.5× plain text's characters, which would leave `max_text_chars` a third
+  of the content. Shrinking every gap broke table alignment; dropping only the columns blank
+  on every line keeps it exact at about 2×. An option on the text layer, not a fourth method,
+  so every check for `text_layer` (OCR copy, no model, estimate) applies unchanged.

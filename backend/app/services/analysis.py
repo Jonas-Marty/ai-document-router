@@ -236,7 +236,13 @@ def _read(
     document = job.document
     try:
         if setup.method == ReadingMethod.text_layer:
-            extracted = fresh if fresh is not None else _extract(service, document)
+            layout = job.plan.reading_layout
+            # The ingest's extraction is the plain one; a layout reading reads again.
+            extracted = (
+                fresh
+                if fresh is not None and not layout
+                else _extract(service, document, layout=layout)
+            )
             if extracted.text_error is not None:
                 # The OCR failure's own reason when there is one: "This PDF is encrypted, so
                 # it can't be OCR'd" is something the person can act on.
@@ -260,7 +266,7 @@ def read_data(
     """Read a file's bytes the way the plan says. Shared with the Lab, whose test files are
     not documents. Raises ReadingFailed, or Unreachable when the reading connection is gone."""
     if method == ReadingMethod.text_layer:
-        extracted = extraction.extract(data, filename, mime_type)
+        extracted = extraction.extract(data, filename, mime_type, layout=plan.reading_layout)
         if extracted.text_error is not None:
             raise ReadingFailed(extracted.text_error)
         return extracted.text
@@ -305,9 +311,11 @@ def _tesseract(data: bytes, mime_type: str) -> str:
     return text
 
 
-def _extract(service: WebDavService, document: Document) -> ExtractedDocument:
+def _extract(
+    service: WebDavService, document: Document, *, layout: bool = False
+) -> ExtractedDocument:
     data = _document_bytes(service, document)
-    return extraction.extract(data, document.original_filename, document.mime_type)
+    return extraction.extract(data, document.original_filename, document.mime_type, layout=layout)
 
 
 def _document_bytes(service: WebDavService, document: Document) -> bytes:

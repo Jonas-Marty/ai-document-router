@@ -739,7 +739,9 @@ class TestReading:
         searchable.store(document.content_hash, b"%PDF searchable")
         seen: list[bytes] = []
 
-        def capture(data: bytes, filename: str, mime: str | None = None) -> ExtractedDocument:
+        def capture(
+            data: bytes, filename: str, mime: str | None = None, **_: Any
+        ) -> ExtractedDocument:
             seen.append(data)
             return extracted(FLAT_TEXT)
 
@@ -750,6 +752,30 @@ class TestReading:
         assert analysis.run_batch(session, service, app_settings) == (1, 0)  # type: ignore[arg-type]
         assert seen == [b"%PDF searchable"]
         assert service.read_paths == []
+
+    def test_a_layout_reading_reads_again_rather_than_reuse_the_plain_extraction(
+        self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        configure(session, reading_layout=True)
+        document = add_document(session)
+        asked: list[bool] = []
+
+        def capture(data: bytes, filename: str, mime: str | None = None, **kw: Any) -> Any:
+            asked.append(kw.get("layout", False))
+            return extracted("Orell Fuessli AG          Herr Max Muster")
+
+        monkeypatch.setattr(extraction, "extract", capture)
+        calls = file_with(monkeypatch)
+        service = FakeService()
+
+        # The ingest's plain extraction is on hand, as it is in the same tick.
+        fresh = {document.id: extracted(FLAT_TEXT)}
+        assert analysis.run_batch(session, service, app_settings, fresh) == (1, 0)  # type: ignore[arg-type]
+
+        assert asked == [True]
+        assert "Orell Fuessli AG          Herr Max Muster" in calls[0]["prompt"]
+        reading = session.exec(select(Reading)).one()
+        assert reading.label == "Text layer, with layout"
 
     def test_the_analysis_stores_what_both_steps_cost(
         self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch

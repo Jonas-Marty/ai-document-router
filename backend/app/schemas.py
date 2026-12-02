@@ -419,6 +419,7 @@ class ConfigurationStepBody(BaseModel):
 class ConfigurationWrite(BaseModel):
     name: str
     reading_method: ReadingMethod
+    reading_layout: bool = False
     reading: ConfigurationStepBody
     filing_strategy: FilingStrategy
     filing: ConfigurationStepBody

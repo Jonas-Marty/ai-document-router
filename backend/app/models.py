@@ -341,6 +341,8 @@ class AiConfiguration(SQLModel, table=True):
     is_default: bool = False
 
     reading_method: ReadingMethod = ReadingMethod.text_layer
+    # Text layer only: keep the page's layout (columns, table alignment) in the text.
+    reading_layout: bool = Field(default=False, sa_column_kwargs={"server_default": "0"})
     reading_endpoint_id: str | None = Field(default=None, foreign_key="ai_endpoint.id")
     reading_model_name: str | None = None
     # None means the built-in prompt, so improvements to it reach configurations nobody edited.

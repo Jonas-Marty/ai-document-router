@@ -98,6 +98,7 @@ export const configurationFormSchema = z
         `Keep it to ${MAX_NAME_CHARS} characters or fewer.`,
       ),
     reading_method: z.enum(["text_layer", "tesseract", "vision"]),
+    reading_layout: z.boolean(),
     reading: stepSchema,
     filing_strategy: z.enum(["one_call", "two_calls"]),
     filing: stepSchema,
@@ -160,6 +161,7 @@ export function toFormValues(
   return {
     name: configuration?.name ?? "",
     reading_method: configuration?.reading_method ?? "text_layer",
+    reading_layout: configuration?.reading_layout ?? false,
     reading: stepValues(
       configuration?.reading ?? null,
       builtins.reading,
@@ -204,6 +206,7 @@ export function toWrite(
   return {
     name: values.name.trim(),
     reading_method: values.reading_method,
+    reading_layout: values.reading_method === "text_layer" && values.reading_layout,
     reading: toStep(values.reading, builtins.reading, values.reading_method === "vision"),
     filing_strategy: values.filing_strategy,
     filing: toStep(values.filing, builtinFilingPrompt(builtins, values.filing_strategy), true),
@@ -221,6 +224,9 @@ function stepLabel(step: ConfigurationStep): string {
 /** "Text layer", "Tesseract", or "Tower · qwen2.5vl" (SPEC 8.13). */
 export function describeReading(configuration: Configuration): string {
   if (configuration.reading_method === "vision") return stepLabel(configuration.reading);
+  if (configuration.reading_method === "text_layer" && configuration.reading_layout) {
+    return "Text layer, with layout";
+  }
   return (
     READING_METHODS.find((method) => method.value === configuration.reading_method)?.label ?? ""
   );

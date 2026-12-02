@@ -50,6 +50,7 @@ function configuration(id: string, name: string, isDefault: boolean): Configurat
     name,
     is_default: isDefault,
     reading_method: "text_layer",
+    reading_layout: false,
     reading: step,
     filing_strategy: "one_call",
     filing: { ...step, endpoint_id: "ep1", endpoint_name: "Workshop PC", model_name: "qwen3" },

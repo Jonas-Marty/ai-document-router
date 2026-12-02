@@ -102,6 +102,7 @@ def _input(payload: ConfigurationWrite) -> ConfigurationInput:
     return ConfigurationInput(
         name=payload.name,
         reading_method=payload.reading_method,
+        reading_layout=payload.reading_layout,
         reading=_step_input(payload.reading),
         filing_strategy=payload.filing_strategy,
         filing=_step_input(payload.filing),
@@ -131,6 +132,7 @@ def _read(session: SessionDep, configuration: AiConfiguration) -> ConfigurationR
         is_default=configuration.is_default,
         name=data.name,
         reading_method=data.reading_method,
+        reading_layout=data.reading_layout,
         reading=_step_body(session, data.reading),
         filing_strategy=data.filing_strategy,
         filing=_step_body(session, data.filing),

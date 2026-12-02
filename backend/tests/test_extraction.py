@@ -3,6 +3,7 @@
 import io
 
 import pytest
+from fpdf import FPDF
 from pypdf import PdfWriter
 
 from app.services import extraction
@@ -84,6 +85,56 @@ class TestPdfs:
         """One real sample extracted 26 characters of nothing useful. Sending that to the
         model as if it were content produces a confident, wrong answer."""
         assert extraction.MIN_MEANINGFUL_TEXT_CHARS > 26
+
+
+def letter() -> bytes:
+    """A sender's block on the left, the recipient's on the right, and a small table."""
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=10)
+    for y, (left, right) in enumerate(
+        [("Orell Fuessli AG", "Herr Max Muster"), ("8036 Zuerich", "8000 Zuerich")]
+    ):
+        pdf.text(20, 20 + y * 5, left)
+        pdf.text(120, 20 + y * 5, right)
+    pdf.text(20, 45, "Artikel")
+    pdf.text(140, 45, "Preis")
+    for y, (item, price) in enumerate([("Buch: Der Process", "24.90"), ("Versand", "7.00")]):
+        pdf.text(20, 52 + y * 6, item)
+        pdf.text(140, 52 + y * 6, price)
+    return bytes(pdf.output())
+
+
+class TestLayout:
+    def test_plain_text_runs_the_two_blocks_together(self) -> None:
+        text = extract(letter(), "letter.pdf").text
+
+        assert "Orell Fuessli AG Herr Max Muster" in text
+
+    def test_layout_keeps_the_blocks_apart_and_the_prices_under_their_header(self) -> None:
+        lines = extract(letter(), "letter.pdf", layout=True).text.splitlines()
+
+        first = next(line for line in lines if line.startswith("Orell"))
+        assert first.split("   ")[-1].strip() == "Herr Max Muster"
+        header = next(line for line in lines if line.startswith("Artikel"))
+        prices = [line for line in lines if line.rstrip().endswith(("24.90", "7.00"))]
+        assert {line.index(line.split()[-1]) for line in prices} == {header.index("Preis")}
+
+    def test_squeezing_drops_the_margin_and_wide_gaps_but_not_alignment(self) -> None:
+        page = "\n".join(
+            [
+                "      Name            Total",
+                "",
+                "",
+                "",
+                "      Buch            24.90",
+                "      Versand          7.00",
+            ]
+        )
+
+        assert extraction.squeeze_layout(page) == "\n".join(
+            ["Name      Total", "", "Buch      24.90", "Versand    7.00"]
+        )
 
 
 class TestImages:

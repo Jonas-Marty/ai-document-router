@@ -119,6 +119,40 @@ class TestCreate:
         assert created["reading"]["endpoint_id"] is None
         assert created["reading"]["model_name"] is None
 
+    def test_the_layout_option_is_kept_for_a_text_layer_only(self, client: TestClient) -> None:
+        local = endpoint(client)
+
+        assert create(client, local, "Plain")["reading_layout"] is False
+        assert create(client, local, "Laid out", reading_layout=True)["reading_layout"] is True
+        vision = create(
+            client,
+            local,
+            "Vision",
+            reading_method="vision",
+            reading={
+                "endpoint_id": local,
+                "model_name": "v",
+                "temperature": 0.1,
+                "max_tokens": 4096,
+            },
+            reading_layout=True,
+        )
+        assert vision["reading_layout"] is False
+
+    def test_layout_reads_into_a_reading_of_its_own(self) -> None:
+        plain = configurations.Plan.__new__(configurations.Plan)
+        object.__setattr__(plain, "reading_method", ReadingMethod.text_layer)
+        object.__setattr__(plain, "reading_layout", False)
+        laid_out = configurations.Plan.__new__(configurations.Plan)
+        object.__setattr__(laid_out, "reading_method", ReadingMethod.text_layer)
+        object.__setattr__(laid_out, "reading_layout", True)
+
+        assert (
+            plain.reading_setup(searchable=False).key
+            != laid_out.reading_setup(searchable=False).key
+        )
+        assert laid_out.reading_setup(searchable=False).label == "Text layer, with layout"
+
     def test_is_audited(self, client: TestClient) -> None:
         create(client, endpoint(client))
 

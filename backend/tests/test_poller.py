@@ -516,7 +516,9 @@ class TestFullTick:
         # The scan reads as image-only until it has been through OCR, and as text after.
         ocred = {"done": False}
 
-        def extract(data: bytes, filename: str, mime: str | None = None) -> ExtractedDocument:
+        def extract(
+            data: bytes, filename: str, mime: str | None = None, **_: Any
+        ) -> ExtractedDocument:
             if data == b"%PDF searchable":
                 return ExtractedDocument(
                     content_hash="h",

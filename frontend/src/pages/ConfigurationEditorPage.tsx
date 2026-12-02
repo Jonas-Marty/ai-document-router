@@ -25,6 +25,7 @@ import { ErrorState } from "@/components/shared/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -208,6 +209,24 @@ function ConfigurationForm({
                 )}
               />
             </Field>
+            {readingMethod === "text_layer" && (
+              <div className="flex items-start gap-3">
+                <input
+                  id="reading-layout"
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  {...register("reading_layout")}
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="reading-layout">Keep the page layout</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Lays the text out as on the page: a letterhead's two blocks side by side instead
+                    of run together, table amounts under their headers. About twice the characters
+                    of plain text, so raise Document text below if long documents get cut short.
+                  </p>
+                </div>
+              </div>
+            )}
             {readingMethod === "vision" && (
               <>
                 <ConnectionAndModel step="reading" endpoints={endpoints} models={models} />

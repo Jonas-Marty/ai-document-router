@@ -31,6 +31,7 @@ function configuration(overrides: Partial<Configuration> = {}): Configuration {
     name: "Daily",
     is_default: true,
     reading_method: "text_layer",
+    reading_layout: false,
     reading: step,
     filing_strategy: "one_call",
     filing: {
@@ -142,6 +143,7 @@ describe("describing a configuration", () => {
   it("names the reading and filing as the list shows them", () => {
     const vision = configuration({
       reading_method: "vision",
+      reading_layout: false,
       reading: { ...configuration().reading, endpoint_name: "Tower", model_name: "qwen2.5vl" },
       filing_strategy: "two_calls",
     });

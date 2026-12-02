@@ -339,6 +339,7 @@ export interface ConfigurationStep {
 export interface ConfigurationWrite {
   name: string;
   reading_method: ReadingMethod;
+  reading_layout: boolean; // text_layer only: keep columns and table alignment
   reading: ConfigurationStep;
   filing_strategy: FilingStrategy;
   filing: ConfigurationStep;

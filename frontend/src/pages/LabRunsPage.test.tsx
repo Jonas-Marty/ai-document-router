@@ -35,6 +35,7 @@ function configuration(id: string, name: string, isDefault = false): Configurati
     name,
     is_default: isDefault,
     reading_method: "text_layer",
+    reading_layout: false,
     reading: step,
     filing_strategy: "two_calls",
     filing: step,

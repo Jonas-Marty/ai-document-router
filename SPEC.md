@@ -243,6 +243,7 @@ step (6.3a). Any number per user; exactly one is the default once any exists.
 | `name` | str, unique per user, ≤ 80 |
 | `is_default` | bool — exactly one true per user who has any |
 | `reading_method` | `text_layer` \| `tesseract` \| `vision` |
+| `reading_layout` | bool, default false — `text_layer` only (false for the others): keep the page's layout (6.3a) |
 | `reading_endpoint_id` / `reading_model_name` | FK ai_endpoint.id / str, both null unless `vision` |
 | `reading_system_prompt` | str \| null, ≤ 20,000 — null = the built-in prompt |
 | `reading_instructions` | str \| null, ≤ 2000 — added to the request under the instructions heading |
@@ -671,6 +672,7 @@ export interface AiConfiguration {
   name: string;
   is_default: boolean;
   reading_method: ReadingMethod;
+  reading_layout: boolean;      // text_layer only
   reading: ConfigurationStep;
   filing_strategy: FilingStrategy;
   filing: ConfigurationStep;
@@ -1115,7 +1117,12 @@ Reading a document and filing it are two different jobs that may want two differ
 A **configuration** names one way of doing both (4.1 `ai_configuration`):
 
 - **Reading** turns the document into text. `text_layer`: `pypdf` over the searchable copy
-  (6.2a) if one was made, else over the file on the server. `tesseract`: pages rendered by
+  (6.2a) if one was made, else over the file on the server. With `reading_layout`, pypdf's
+  layout mode instead, so a letterhead's two blocks stay side by side and table cells under
+  their headers; columns blank on every line of a page are cut to three, the left margin and
+  runs of blank lines dropped, which keeps the alignment at about twice plain text's length.
+  Its readings are stored apart from plain ones (`"layout": true` in the setup key), labelled
+  "Text layer, with layout". `tesseract`: pages rendered by
   `pypdfium2`, read by the `tesseract` CLI (`deu+eng`). `vision`: pages rendered and sent to
   a vision model as OpenAI content parts, two pages per request, asked for markdown with the
   step's system prompt and instructions; the parts are stitched with a blank line and only a

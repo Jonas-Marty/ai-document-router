@@ -48,6 +48,7 @@ const SAVED: Configuration = {
   name: "Daily",
   is_default: true,
   reading_method: "text_layer",
+  reading_layout: false,
   reading: {
     endpoint_id: null,
     endpoint_name: null,
@@ -177,6 +178,28 @@ describe("ConfigurationEditorPage", () => {
 
     expect(screen.getAllByRole("combobox", { name: "Connection" })).toHaveLength(2);
     expect(screen.getAllByLabelText("System prompt")[0]).toHaveValue("Read the pages.");
+  });
+
+  it("offers the page layout for a text layer only, and saves it", async () => {
+    vi.mocked(apiClient.createConfiguration).mockResolvedValue({ ...SAVED, id: "c2" });
+    const user = userEvent.setup();
+    renderEditor("/lab/configurations/new");
+
+    await user.type(await screen.findByLabelText("Name"), "Laid out");
+    await user.click(screen.getByRole("combobox", { name: "Method" }));
+    await user.click(await screen.findByRole("option", { name: "Tesseract" }));
+    expect(screen.queryByLabelText("Keep the page layout")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Method" }));
+    await user.click(await screen.findByRole("option", { name: "Text layer" }));
+    await user.click(screen.getByLabelText("Keep the page layout"));
+    await user.click(screen.getAllByRole("combobox", { name: "Connection" })[0] as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: "Tower" }));
+    await user.click(screen.getByRole("combobox", { name: "Model" }));
+    await user.click(await screen.findByRole("option", { name: "gemma3" }));
+    await user.click(screen.getByRole("button", { name: "Create configuration" }));
+
+    await waitFor(() => expect(apiClient.createConfiguration).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(apiClient.createConfiguration).mock.calls[0]?.[0].reading_layout).toBe(true);
   });
 
   it("keeps the edits and says why when the save is refused", async () => {

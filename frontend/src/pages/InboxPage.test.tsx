@@ -75,6 +75,7 @@ const DAILY: Configuration = {
   name: "Daily",
   is_default: true,
   reading_method: "text_layer",
+  reading_layout: false,
   reading: {
     endpoint_id: null,
     endpoint_name: null,
@@ -298,6 +299,7 @@ describe("InboxPage", () => {
       {
         ...DAILY,
         reading_method: "vision",
+        reading_layout: false,
         reading: { ...DAILY.reading, endpoint_name: "Tower", model_name: "qwen2.5vl:7b" },
       },
     ]);
