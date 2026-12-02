@@ -217,6 +217,16 @@ class TestAddingAFolder:
         with pytest.raises(ValidationError):
             lab.add_folder(session, FakeService(), app_settings, test_set, "/Documents/../Private")  # type: ignore[arg-type]
 
+    def test_refuses_a_watch_folder_inside_a_root(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        """Unsorted scans have no approved name or folder to score against."""
+        test_set = a_set(session)
+        app_settings.watch_folder_path = "/Documents/Scans"
+
+        with pytest.raises(ValidationError, match="watch folder"):
+            lab.add_folder(session, FakeService(), app_settings, test_set, "/Documents/Scans")  # type: ignore[arg-type]
+
     def test_another_users_set_is_not_found(
         self, session: Session, app_settings: AppSettings
     ) -> None:

@@ -147,6 +147,7 @@ function pageOf(list: Document[]): InboxPage {
     senders: [],
     folders: [],
     analysing: 0,
+    former_folders: [],
   };
 }
 

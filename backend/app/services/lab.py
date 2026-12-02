@@ -49,7 +49,7 @@ from app.services.ai import Unreachable
 from app.services.configurations import Plan
 from app.services.connections import ResolvedStep
 from app.services.errors import AppError, NotFoundError, ValidationError
-from app.services.paths import assert_within_allowed_roots, normalize_path
+from app.services.paths import assert_within_allowed_roots, is_within, normalize_path
 from app.services.times import to_storage, utc_now
 from app.services.webdav import WebDavService, parent_of
 
@@ -261,6 +261,11 @@ def add_folder(
         folder = assert_within_allowed_roots(folder_path, app_settings.allowed_root_folders)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
+    # It may sit inside a root (SPEC 7.3), but its files are unsorted scans: their names and
+    # folder are no answer to score a configuration against.
+    watch = app_settings.watch_folder_path
+    if watch and is_within(normalize_path(watch), folder):
+        raise ValidationError("The watch folder holds unsorted scans, not filed documents.")
     taken = {case.path for case in cases_of(session, test_set)}
     result = Added()
     entries = [entry for entry in service.list_dir(folder) if not entry.is_dir]

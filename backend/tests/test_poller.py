@@ -6,6 +6,7 @@ What the analysis itself does is in test_analysis.py.
 import io
 import logging
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -189,6 +190,47 @@ class TestIngest:
         added = poller.ingest(session, service, app_settings)  # type: ignore[arg-type]
 
         assert len(added) == 1
+
+    def test_a_copy_waiting_in_a_former_watch_folder_does_not_keep_the_new_one_out(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        """Production: the watch folder moved from /Test-Inbox to /Scans, and every scan
+        that had also been in the test inbox was skipped as a duplicate of it, for good."""
+        body = pdf_with_text("same")
+        poller.ingest(
+            session,
+            FakeService([entry("scan.pdf")], bodies={"/Test-Inbox/scan.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+        app_settings.watch_folder_path = "/Scans"
+        moved = replace(entry("scan.pdf"), path="/Scans/scan.pdf")
+
+        added = poller.ingest(
+            session,
+            FakeService([moved], bodies={"/Scans/scan.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+
+        assert len(added) == 1
+        paths = {document.webdav_path for document in session.exec(select(Document)).all()}
+        assert paths == {"/Test-Inbox/scan.pdf", "/Scans/scan.pdf"}
+
+    def test_a_dismissed_document_back_in_the_watch_folder_is_reopened(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        service = FakeService([entry("scan.pdf")])
+        poller.ingest(session, service, app_settings)  # type: ignore[arg-type]
+        document = session.exec(select(Document)).one()
+        document.status = DocumentStatus.dismissed
+        session.commit()
+
+        added = poller.ingest(session, service, app_settings)  # type: ignore[arg-type]
+
+        # Reopened as it was, not ingested again: nothing new to analyse.
+        assert added == {}
+        session.refresh(document)
+        assert document.status == DocumentStatus.pending
+        assert service.read_paths == ["/Test-Inbox/scan.pdf"]
 
     def test_respects_the_ingest_cap(
         self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch

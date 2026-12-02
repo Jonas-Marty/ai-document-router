@@ -73,6 +73,7 @@ export interface ApiClient {
   getThumbnailUrl(id: string): string;
   analyseDocuments(body: AnalyseRequest): Promise<{ queued: number }>;
   trashDocuments(ids: string[]): Promise<BulkTrashResponse>;
+  dismissFormerFolder(folder: string): Promise<{ dismissed: number }>;
   estimateAnalysis(ids: string[], configurationId: string): Promise<AnalysisEstimate>;
 
   getFolderTree(path?: string): Promise<FolderNode[]>;
@@ -222,6 +223,10 @@ export class HttpApiClient implements ApiClient {
 
   trashDocuments(ids: string[]): Promise<BulkTrashResponse> {
     return this.request<BulkTrashResponse>("POST", "/documents/trash", { document_ids: ids });
+  }
+
+  dismissFormerFolder(folder: string): Promise<{ dismissed: number }> {
+    return this.request<{ dismissed: number }>("POST", "/documents/dismiss-former", { folder });
   }
 
   estimateAnalysis(ids: string[], configurationId: string): Promise<AnalysisEstimate> {

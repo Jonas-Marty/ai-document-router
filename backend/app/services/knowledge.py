@@ -26,6 +26,7 @@ from app.models import (
 from app.services import audit, naming
 from app.services.audit import Actor
 from app.services.errors import NotFoundError, ValidationError
+from app.services.paths import is_within, normalize_path
 from app.services.times import to_storage, utc_now
 
 MAX_FILING_RULES = 4000
@@ -355,7 +356,14 @@ def for_prompt(
         sections += [f"  {sender}: {value}" for sender, value in accounts]
 
     examples = _examples(
-        session, user_id, haystack, found, accounts, max_examples, exclude_document_ids
+        session,
+        user_id,
+        haystack,
+        found,
+        accounts,
+        max_examples,
+        exclude_document_ids,
+        roots=app_settings.allowed_root_folders,
     )
     if examples:
         sections += ["", "Documents filed before, with the fields and folder the owner approved:"]
@@ -391,9 +399,12 @@ def _examples(
     accounts: list[tuple[str, str]],
     limit: int,
     exclude_document_ids: Collection[str] = (),
+    *,
+    roots: Sequence[str],
 ) -> list[str]:
     if limit <= 0:
         return []
+    current_roots = [normalize_path(root) for root in roots if root]
     excluded = set(exclude_document_ids)
     rows = session.exec(
         select(HistoryEntry, Document, Reading)
@@ -421,9 +432,25 @@ def _examples(
         )
 
     # Newest first within each group; sorted() keeps that order, related ones go first.
-    rows = [row for row in rows if row[1].id not in excluded]
+    # Only what was filed into today's roots: a folder outside them is one the owner has
+    # moved away from (a test setup, an old archive), and an example would steer the model
+    # back to a destination approve refuses. Nothing is deleted -- restore the root and the
+    # examples count again.
+    rows = [
+        row
+        for row in rows
+        if row[1].id not in excluded and _in_roots(row[0].final_folder_path, current_roots)
+    ]
     chosen = sorted(rows, key=lambda row: not related(row[0]))[:limit]
     return [_describe_example(entry, reading) for entry, _, reading in chosen]
+
+
+def _in_roots(folder: str, roots: Sequence[str]) -> bool:
+    try:
+        path = normalize_path(folder)
+    except ValueError:
+        return False
+    return any(is_within(root, path) for root in roots)
 
 
 def _describe_example(entry: HistoryEntry, reading: Reading) -> str:

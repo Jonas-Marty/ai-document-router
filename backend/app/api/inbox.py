@@ -16,8 +16,11 @@ from app.schemas import (
     AnalyseRequest,
     AnalysisEstimateRead,
     BulkTrashResponse,
+    DismissedResponse,
+    DismissFormerRequest,
     DocumentIdsRequest,
     EstimateRequest,
+    FormerFolderRead,
     InboxCardRead,
     InboxCounts,
     InboxPageRead,
@@ -34,6 +37,7 @@ def read_inbox(
     session: SessionDep,
     user: CurrentUserDep,
     webdav: OptionalWebDavDep,
+    app_settings: AppSettingsDep,
     group: inbox.Group = inbox.Group.ready,
     q: str = Query("", max_length=200),
     sender: str | None = Query(None, max_length=200),
@@ -61,6 +65,10 @@ def read_inbox(
         senders=result.senders,
         folders=result.folders,
         analysing=result.analysing,
+        former_folders=[
+            FormerFolderRead(folder=former.folder, count=former.count)
+            for former in inbox.former_watch_folders(session, app_settings)
+        ],
     )
 
 
@@ -107,6 +115,19 @@ def trash_documents(
         trashed=trashed,
         failed=[TrashFailureRead(id=failure.id, message=failure.message) for failure in failures],
     )
+
+
+@router.post("/documents/dismiss-former")
+def dismiss_former(
+    payload: DismissFormerRequest,
+    session: SessionDep,
+    user: CurrentUserDep,
+    app_settings: AppSettingsDep,
+) -> DismissedResponse:
+    dismissed = inbox.dismiss_former(
+        session, app_settings, payload.folder, actor=Actor.from_user(user)
+    )
+    return DismissedResponse(dismissed=dismissed)
 
 
 @router.post("/documents/estimate")

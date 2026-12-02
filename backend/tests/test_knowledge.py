@@ -277,6 +277,21 @@ class TestForPrompt:
         assert "Reverted" not in text
         assert f"Folder: {ROOT}/Rega" in text
 
+    def test_examples_filed_outside_todays_roots_are_left_out(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        """After the move off a test setup, its filings must not steer the model back to a
+        folder approve now refuses."""
+        filed_before(session, "kept", "Rega", {"sender": "Rega", "title": "Gönnerschaft"})
+        old = filed_before(session, "test", "Rega", {"sender": "Rega", "title": "Testablage"})
+        old.final_folder_path = "/Test-Archive/Rega"
+        session.commit()
+
+        text = knowledge.for_prompt(session, app_settings, "Rega", 8).text
+
+        assert "Gönnerschaft" in text
+        assert "Testablage" not in text
+
     def test_holds_the_filing_rules(self, session: Session, app_settings: AppSettings) -> None:
         app_settings.filing_rules = "Insurance goes under /Versicherung."
 

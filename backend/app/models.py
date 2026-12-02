@@ -16,6 +16,9 @@ class DocumentStatus(enum.StrEnum):
     moved = "moved"
     trashed = "trashed"
     failed = "failed"
+    # Taken out of the queue without touching the file: it was ingested from a watch folder
+    # that is no longer the watch folder (SPEC 6.4c). Reopened if its file is watched again.
+    dismissed = "dismissed"
 
 
 class ProposalStatus(enum.StrEnum):
@@ -102,6 +105,8 @@ class AuditAction(enum.StrEnum):
     document_approved = "document.approved"
     document_skipped = "document.skipped"
     document_trashed = "document.trashed"
+    documents_dismissed = "documents.dismissed"
+    document_reopened = "document.reopened"
     history_reverted = "history.reverted"
     settings_updated = "settings.updated"
     ai_endpoint_created = "ai_endpoint.created"

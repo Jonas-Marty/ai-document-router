@@ -70,6 +70,7 @@ function mockApi(health: () => Response, auth: unknown = SIGNED_IN, authStatus =
           senders: [],
           folders: [],
           analysing: 0,
+          former_folders: [],
         }),
       );
     }

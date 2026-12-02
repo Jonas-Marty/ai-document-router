@@ -1296,3 +1296,13 @@ meaningful. One line of "why" each; not a full ADR log.
   request: the only provider billed so far bills in CHF. Costs without a currency and those
   that read USD (connections started there) became CHF, as did every connection. Amounts are
   unchanged; nothing is converted at a rate.
+- **Former watch folders: dismiss, not delete** (SPEC 6.4c). Documents left queued when the
+  watch folder moves get a `dismissed` status rather than having their rows deleted: their
+  analyses and costs still count on Activity, and the unique (user, path) means a file seen
+  again must reopen its old row anyway. Dismissal is per folder, from a banner, because the
+  case is "I moved off a whole setup", not picking documents one by one.
+- **Dedupe only against the watch folder.** A copy waiting in a former watch folder no
+  longer keeps the same file out; otherwise moving a test setup's files to the new folder
+  imports none of them.
+- **Examples only from today's roots.** Filed documents outside `allowed_root_folders` are
+  left out of the prompt's examples, not deleted: re-adding the root brings them back.

@@ -32,8 +32,9 @@ from app.services import settings as settings_service
 from app.services.documents import QUEUED_STATUSES
 from app.services.errors import AppError
 from app.services.extraction import ExtractedDocument
+from app.services.paths import is_within, normalize_path
 from app.services.times import to_storage, utc_now
-from app.services.webdav import WebDavEntry, WebDavService, build_client
+from app.services.webdav import WebDavEntry, WebDavService, build_client, parent_of
 
 logger = logging.getLogger(__name__)
 
@@ -216,13 +217,16 @@ def ingest(
             break
         if not _is_ready(entry):
             continue
-        if session.exec(
+        known = session.exec(
             select(Document).where(
                 Document.user_id == app_settings.user_id, Document.webdav_path == entry.path
             )
-        ).first():
+        ).first()
+        if known is not None:
+            if known.status is DocumentStatus.dismissed:
+                _reopen(session, known)
             continue
-        recorded = _record(session, service, app_settings.user_id, entry)
+        recorded = _record(session, service, app_settings.user_id, entry, watch_folder)
         if recorded is not None:
             document, document_text = recorded
             extracted[document.id] = document_text
@@ -245,8 +249,29 @@ def _is_ready(entry: WebDavEntry) -> bool:
     return True
 
 
+def _reopen(session: Session, document: Document) -> None:
+    """A dismissed document whose file is in the watch folder again goes back in the queue
+    as it was, proposal and all -- the path is taken, so it could not be ingested anew."""
+    document.status = DocumentStatus.pending
+    session.add(document)
+    audit.record(
+        session,
+        AuditAction.document_reopened,
+        actor=SYSTEM,
+        document_id=document.id,
+        summary=f"Found {document.original_filename} in the watch folder again",
+        details={"path": document.webdav_path},
+    )
+    session.commit()
+    logger.info("Reopened %s: it is in the watch folder again.", document.webdav_path)
+
+
 def _record(
-    session: Session, service: WebDavService, user_id: str, entry: WebDavEntry
+    session: Session,
+    service: WebDavService,
+    user_id: str,
+    entry: WebDavEntry,
+    watch_folder: str,
 ) -> tuple[Document, ExtractedDocument] | None:
     """Download once and derive everything from those bytes."""
     try:
@@ -257,14 +282,24 @@ def _record(
 
     extracted = extraction.extract(data, entry.name, entry.content_type)
 
-    # Dedupe guard (SPEC 6.2 rule 1): the same bytes already waiting under another name.
-    duplicate = session.exec(
-        select(Document).where(
-            Document.user_id == user_id,
-            Document.content_hash == extracted.content_hash,
-            Document.status.in_((DocumentStatus.pending, DocumentStatus.skipped)),  # type: ignore[attr-defined]
-        )
-    ).first()
+    # Dedupe guard (SPEC 6.2 rule 1): the same bytes already waiting under another name in
+    # the watch folder. Only there: a copy waiting in a former watch folder is on its way
+    # out of the queue, and counting it would keep the new copy out for good.
+    watched = normalize_path(watch_folder)
+    duplicate = next(
+        (
+            document
+            for document in session.exec(
+                select(Document).where(
+                    Document.user_id == user_id,
+                    Document.content_hash == extracted.content_hash,
+                    Document.status.in_(QUEUED_STATUSES),  # type: ignore[attr-defined]
+                )
+            ).all()
+            if is_within(watched, parent_of(normalize_path(document.webdav_path)))
+        ),
+        None,
+    )
     if duplicate is not None:
         logger.info("Skipping %s: same content as %s.", entry.path, duplicate.webdav_path)
         return None

@@ -42,7 +42,18 @@ def tree(
         return [_node_for(webdav, normalize_path(root)) for root in roots]
 
     parent = assert_within_allowed_roots(path, roots)
-    return [_node_for(webdav, entry.path) for entry in webdav.list_dirs_only(parent)]
+    # The watch folder may sit inside a root, and approve refuses it as a destination
+    # (SPEC 7.3): offering it in the picker would only lead to that refusal.
+    hidden = {
+        normalize_path(folder)
+        for folder in (app_settings.watch_folder_path, app_settings.trash_folder_path)
+        if folder
+    }
+    return [
+        _node_for(webdav, entry.path)
+        for entry in webdav.list_dirs_only(parent)
+        if normalize_path(entry.path) not in hidden
+    ]
 
 
 def browse(webdav: WebDavService, path: str | None = None) -> list[FolderNode]:

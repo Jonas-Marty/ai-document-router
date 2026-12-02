@@ -19,6 +19,7 @@ from app.config import settings as config
 from app.models import (
     AiCall,
     AppSettings,
+    AuditAction,
     Document,
     DocumentStatus,
     HistoryAction,
@@ -31,13 +32,21 @@ from app.models import (
     Reading,
     ReadingMethod,
 )
-from app.services import configurations, documents, knowledge, progress, router, searchable
+from app.services import (
+    audit,
+    configurations,
+    documents,
+    knowledge,
+    progress,
+    router,
+    searchable,
+)
 from app.services.audit import Actor
 from app.services.connections import ResolvedStep
-from app.services.errors import AppError, NotFoundError
+from app.services.errors import AppError, NotFoundError, ValidationError
 from app.services.extraction import PDF_MIME, PDFIUM_LOCK, extension_of
-from app.services.paths import normalize_path
-from app.services.webdav import WebDavService
+from app.services.paths import is_within, normalize_path
+from app.services.webdav import WebDavService, parent_of
 
 logger = logging.getLogger(__name__)
 
@@ -566,6 +575,77 @@ def trash(
             session.rollback()
             failures.append(TrashFailure(document.id, exc.message))
     return trashed, failures
+
+
+@dataclass(frozen=True)
+class FormerFolder:
+    folder: str
+    count: int
+
+
+def _former(session: Session, app_settings: AppSettings) -> list[Document]:
+    """Open documents whose file is outside the current watch folder.
+
+    Only the poller sets an open document's path, from a listing of the watch folder, and
+    revert puts a file back where it came from -- so an open document anywhere else was
+    ingested from a folder that has since stopped being the watch folder (SPEC 6.4c).
+    """
+    watch = app_settings.watch_folder_path
+    if not watch:
+        return []
+    watched = normalize_path(watch)
+    return [
+        document
+        for document in session.exec(
+            select(Document)
+            .where(Document.user_id == app_settings.user_id)
+            .where(Document.status.in_(_OPEN))  # type: ignore[attr-defined]
+        ).all()
+        if not is_within(watched, parent_of(normalize_path(document.webdav_path)))
+    ]
+
+
+def former_watch_folders(session: Session, app_settings: AppSettings) -> list[FormerFolder]:
+    by_folder: defaultdict[str, int] = defaultdict(int)
+    for document in _former(session, app_settings):
+        by_folder[parent_of(normalize_path(document.webdav_path))] += 1
+    return [FormerFolder(folder, count) for folder, count in sorted(by_folder.items())]
+
+
+def dismiss_former(
+    session: Session, app_settings: AppSettings, folder: str, *, actor: Actor
+) -> int:
+    """Take the open documents of a former watch folder out of the queue (SPEC 6.4c).
+
+    Their files stay exactly where they are: this changes rows, never WebDAV. Nothing is
+    deleted either -- their costs and history still count -- and the poller reopens one
+    whose file turns up in the watch folder again.
+    """
+    try:
+        wanted = normalize_path(folder)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    chosen = [
+        document
+        for document in _former(session, app_settings)
+        if parent_of(normalize_path(document.webdav_path)) == wanted
+    ]
+    for document in chosen:
+        document.status = DocumentStatus.dismissed
+        session.add(document)
+    if chosen:
+        audit.record(
+            session,
+            AuditAction.documents_dismissed,
+            actor=actor,
+            summary=(
+                f"Removed {len(chosen)} document{'' if len(chosen) == 1 else 's'} "
+                f"from {wanted} from the queue"
+            ),
+            details={"folder": wanted, "document_ids": [document.id for document in chosen]},
+        )
+    session.commit()
+    return len(chosen)
 
 
 @dataclass(frozen=True)

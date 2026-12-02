@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AnalyseWithDialog } from "@/components/inbox/AnalyseWithDialog";
+import { FormerFolderBanner } from "@/components/inbox/FormerFolderBanner";
 import { InboxCardView } from "@/components/inbox/InboxCardView";
 import { InboxFilters, useFilterState } from "@/components/inbox/InboxFilters";
 import { RevertConfirmDialog, type RevertTarget } from "@/components/inbox/RevertConfirmDialog";
@@ -163,6 +164,8 @@ export default function InboxPage() {
         <h1 className="text-lg font-semibold">Inbox</h1>
         <WaitingBanner group={group} counts={counts} onOpen={switchGroup} />
       </div>
+
+      <FormerFolderBanner folders={latest?.former_folders ?? []} />
 
       <GroupTabs group={group} counts={counts} onChange={switchGroup} />
 

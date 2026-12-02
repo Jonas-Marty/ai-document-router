@@ -216,6 +216,21 @@ class InboxPageRead(BaseModel):
     senders: list[str]
     folders: list[str]
     analysing: int
+    # Open documents outside the current watch folder, by the folder they wait in (6.4c).
+    former_folders: list["FormerFolderRead"]
+
+
+class FormerFolderRead(BaseModel):
+    folder: str
+    count: int
+
+
+class DismissFormerRequest(BaseModel):
+    folder: str = Field(min_length=1, max_length=1000)
+
+
+class DismissedResponse(BaseModel):
+    dismissed: int
 
 
 class DocumentIdsRequest(BaseModel):

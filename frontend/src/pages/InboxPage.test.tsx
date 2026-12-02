@@ -18,6 +18,7 @@ vi.mock("@/services/api/client", () => ({
     getThumbnailUrl: (id: string) => `/thumb/${id}`,
     analyseDocuments: vi.fn(),
     trashDocuments: vi.fn(),
+    dismissFormerFolder: vi.fn(),
     estimateAnalysis: vi.fn(),
     listConfigurations: vi.fn(),
     getEndpointStatuses: vi.fn(),
@@ -63,6 +64,7 @@ function page(items: InboxCard[], extra: Partial<InboxPageData> = {}): InboxPage
     senders: ["WIR Bank"],
     folders: ["/Finance/WIR Bank/2026"],
     analysing: 0,
+    former_folders: [],
     ...extra,
   };
 }
@@ -229,6 +231,37 @@ describe("InboxPage", () => {
     expect(toast.error).toHaveBeenCalledWith("The Nextcloud didn't answer.");
     await waitFor(() =>
       expect(screen.queryByRole("toolbar", { name: "Selected documents" })).toBeNull(),
+    );
+  });
+
+  it("offers to take a former watch folder's documents out of the queue, after confirming", async () => {
+    let dismissed = false;
+    vi.mocked(apiClient.getInbox).mockImplementation(async () =>
+      page([card("a")], {
+        former_folders: dismissed ? [] : [{ folder: "/Test-Inbox", count: 12 }],
+      }),
+    );
+    vi.mocked(apiClient.dismissFormerFolder).mockImplementation(async () => {
+      dismissed = true;
+      return { dismissed: 12 };
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const banner = await screen.findByRole("list", { name: "Former watch folders" });
+    expect(banner).toHaveTextContent(
+      "12 documents still queued from /Test-Inbox, which is no longer the watch folder.",
+    );
+    await user.click(within(banner).getByRole("button", { name: "Remove from queue" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("nothing is moved or deleted");
+    expect(apiClient.dismissFormerFolder).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Remove from queue" }));
+
+    await waitFor(() => expect(apiClient.dismissFormerFolder).toHaveBeenCalledWith("/Test-Inbox"));
+    expect(toast.success).toHaveBeenCalledWith("Removed 12 documents from the queue.");
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Former watch folders" })).toBeNull(),
     );
   });
 

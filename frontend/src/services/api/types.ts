@@ -1,7 +1,7 @@
 // Mirrors backend/app/schemas.py and backend/app/models.py exactly. Keys stay snake_case —
 // no case-transform layer (CLAUDE.md).
 
-export type DocumentStatus = "pending" | "skipped" | "moved" | "trashed" | "failed";
+export type DocumentStatus = "pending" | "skipped" | "moved" | "trashed" | "failed" | "dismissed";
 export type ProposalStatus = "pending" | "ready" | "failed";
 /** `not_needed` covers both "already has a text layer" and "not a PDF": either way there is
  * nothing to add and nothing to wait for. */
@@ -141,6 +141,13 @@ export interface InboxPage {
   senders: string[];
   folders: string[];
   analysing: number; // To analyse only: how many are being worked on right now
+  /** Open documents outside the current watch folder, by the folder they wait in (6.4c). */
+  former_folders: FormerFolder[];
+}
+
+export interface FormerFolder {
+  folder: string;
+  count: number;
 }
 
 export interface AnalyseRequest {

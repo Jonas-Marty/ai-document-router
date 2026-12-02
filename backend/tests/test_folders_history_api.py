@@ -178,6 +178,22 @@ class TestFolderTree:
 
         assert sorted(node["path"] for node in body) == [f"{ROOT}/2025", f"{ROOT}/2026"]
 
+    def test_hides_a_watch_folder_inside_a_root(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        """SPEC 7.3: approve refuses it, so the picker does not offer it."""
+        with Session(db.engine) as session:
+            settings = signed_in_settings(session)
+            settings.watch_folder_path = f"{ROOT}/Scans"
+            session.add(settings)
+            session.commit()
+        fake.listings[ROOT] = [folder(f"{ROOT}/Scans"), folder(f"{ROOT}/2026")]
+        fake.listings[f"{ROOT}/2026"] = []
+
+        body = configured.get(f"/api/v1/folders/tree?path={ROOT}").json()
+
+        assert [node["path"] for node in body] == [f"{ROOT}/2026"]
+
     def test_refuses_a_path_outside_the_allowed_roots(
         self, configured: TestClient, fake: FakeWebDav
     ) -> None:

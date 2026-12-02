@@ -127,7 +127,7 @@ ai-document-router/
 | `content_hash` | str | sha256 of bytes; dedupe guard for the poller |
 | `scanned_at` | datetime | WebDAV last-modified |
 | `discovered_at` | datetime | when the poller first saw it |
-| `status` | enum | `pending` \| `skipped` \| `moved` \| `trashed` \| `failed` |
+| `status` | enum | `pending` \| `skipped` \| `moved` \| `trashed` \| `failed` \| `dismissed` (out of the queue, file untouched — 6.4c) |
 | `skip_count` | int | default 0 |
 | `proposal_status` | enum | `pending` \| `ready` \| `failed` |
 | `proposal_error` | str \| null | |
@@ -564,6 +564,7 @@ export interface InboxPage {
   senders: string[];            // filter options in this group
   folders: string[];
   analysing: number;            // To analyse: how many are being worked on right now
+  former_folders: { folder: string; count: number }[]; // 6.4c
 }
 
 export interface AnalysisEstimate {
@@ -866,6 +867,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/documents/{id}/thumbnail` | — | JPEG of the first page, at most 320 px wide, `Cache-Control: private, max-age=86400` |
 | POST | `/documents/analyse` | `{ document_ids, configuration_id? }` | `{ queued: number }` — open documents only, others are left alone; same contract as `/regenerate` |
 | POST | `/documents/trash` | `{ document_ids }` | `{ trashed: number, failed: [{ id, message }] }` — one at a time, a failure does not stop the rest |
+| POST | `/documents/dismiss-former` | `{ folder }` | `{ dismissed: number }` — the open documents waiting in that former watch folder (6.4c) |
 | POST | `/documents/estimate` | `{ document_ids, configuration_id }` | `AnalysisEstimate` (6.4b) |
 | GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime |
 | POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4) | `{ document, history_entry }` |
@@ -975,7 +977,10 @@ Each tick makes one pass per user with a connected Nextcloud; a pass that fails 
 back and logged, and the next user's pass runs regardless.
 
 1. List the watch folder (`watch_folder_path`; skipped while it is empty). For each file not already tracked (by path + `content_hash`),
-   create a `document` with `status=pending`, `proposal_status=pending`.
+   create a `document` with `status=pending`, `proposal_status=pending`. A file is a
+   duplicate when an open document with the same `content_hash` waits **in the watch
+   folder**; one waiting in a former watch folder does not count (6.4c). A file whose path
+   belongs to a `dismissed` document reopens it (`pending`, proposal kept) instead.
 2. For each queued document with `ocr_status=pending`, produce a searchable copy (6.2a).
 3. For each document with `proposal_status=pending`, run its configuration's reading and
    filing steps (6.3a), each as soon as the connection it needs is reachable.
@@ -1178,7 +1183,8 @@ accounts; it cannot add them.
 - *Accounts:* only those whose key appears in the normalised text, as `WIR Bank:
   738.953-48.5800`, under "Known accounts in this document — copy the value exactly:".
 - *Examples:* approved, not reverted documents filed from fields and whose reading still
-  exists, newest first, those whose sender or account appears in the text ahead of the rest,
+  exists, filed into a folder inside today's `allowed_root_folders` (one outside them belongs
+  to a setup the owner moved away from), newest first, those whose sender or account appears in the text ahead of the rest,
   up to the configuration's `max_examples`. Each shows the first 400 characters of its text
   with whitespace collapsed, its fields and its folder.
 - *Filing rules* as written.
@@ -1278,6 +1284,18 @@ times the documents. Cost uses the model's price; unknown when either is missing
 
 **Connection status.** Every connection probed (6.3a) in parallel, result kept a minute.
 
+### 6.4c Former watch folders (`services/inbox.py`)
+
+When the watch folder changes, documents already queued stay where they are (7.3). Every open
+document whose file is outside the current watch folder came from a former one, since only
+the poller sets an open document's path. `/inbox` lists them as `former_folders`, counted per
+folder they wait in, and the Inbox shows a banner per folder with `Remove from queue`
+(after a confirm). That sets them `dismissed`: in no Inbox group, their path no longer
+permitted for I/O, and nothing on WebDAV touched — no move, no delete. Their analyses, costs and
+audit events stay. The current watch folder is never dismissed. If a dismissed document's
+file shows up in the watch folder again, the poller reopens it (6.2). Audit:
+`documents.dismissed` (one event per folder, ids in details), `document.reopened`.
+
 ### 6.4a Lab: test sets and runs (`services/lab.py`)
 
 The Lab measures configurations against documents whose right answer is known, so changing a
@@ -1287,7 +1305,8 @@ model, a prompt or a parameter is judged on numbers rather than on one document.
 its approved name: the fields when it was approved from fields, otherwise the whole name; and
 the folder. An archive folder contributes every PDF and image directly in it, up to 100, each
 with its current name and folder as the answer, scored as a whole name. The folder must lie
-within `allowed_root_folders` (6.1), and every file is read through the WebDAV service only:
+within `allowed_root_folders` (6.1) and not be the watch folder or inside it (unsorted scans
+are no answer), and every file is read through the WebDAV service only:
 the Lab never writes. A path already in the set is skipped. At most 200 cases per set.
 
 **Runs.** Starting a run (at most 6 configurations, a set with at least one case) creates one
@@ -1477,7 +1496,8 @@ A **hand-written name** replaces the fields: approve sends `final_name` instead 
   or contain one, and must not overlap the trash — filed documents landing directly in it
   would be ingested again. Approve refuses a destination inside it for the same reason.
 - Changing the watch folder leaves queued documents where they are: the folders of open
-  documents stay permitted for I/O until those documents are filed or trashed.
+  documents stay permitted for I/O until those documents are filed, trashed or dismissed
+  (6.4c).
 - `filename_pattern` must compile as a regex; reject on save if it doesn't.
 - An endpoint needs a name, unique across endpoints, and a `base_url` that parses as
   `https://` (allow `http://` only for RFC1918 and localhost hosts — the key travels on
@@ -1595,7 +1615,8 @@ Single column, in this order:
 ### 8.5 Folder picker
 
 Lazy tree, one level per `/folders/tree` call. Roots are `allowed_root_folders` — nothing
-outside is reachable or selectable. Auto-expands to and highlights the current selection.
+outside is reachable or selectable. A watch folder inside a root is left out of the tree:
+approve refuses it (7.3). Auto-expands to and highlights the current selection.
 Type-to-filter over loaded nodes. `New folder` creates under the selected node. Footer shows
 the selected path with Cancel / Select. Desktop: dialog with arrow-key navigation and Enter
 to select. Mobile: full-screen sheet, tap to select. Below the tree, the highlighted

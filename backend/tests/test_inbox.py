@@ -32,6 +32,7 @@ from app.models import (
     User,
 )
 from app.services import ai, configurations, connections, inbox, progress
+from app.services import settings as settings_service
 from app.services.errors import NotFoundError, WebDAVUnreachable
 from app.services.times import utc_now
 from app.services.webdav import WebDavEntry
@@ -546,6 +547,54 @@ class TestBulk:
         assert len(webdav.moves) == 2
 
 
+class TestFormerWatchFolder:
+    """SPEC 6.4c: open documents left behind when the watch folder moved."""
+
+    def test_open_documents_outside_the_watch_folder_are_counted_by_folder(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        app_settings.watch_folder_path = "/Scans"
+        document(session, "old.pdf")
+        document(session, "later.pdf", status=DocumentStatus.skipped)
+        document(session, "filed.pdf", status=DocumentStatus.moved)
+        document(session, "theirs.pdf", user_id="someone-else")
+        current = document(session, "new.pdf")
+        current.webdav_path = "/Scans/new.pdf"
+        session.commit()
+
+        folders = inbox.former_watch_folders(session, app_settings)
+
+        assert folders == [inbox.FormerFolder("/Test-Inbox", 2)]
+
+    def test_dismiss_takes_them_out_of_the_queue_and_leaves_the_files(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        app_settings.watch_folder_path = "/Scans"
+        old = document(session, "old.pdf")
+        theirs = document(session, "theirs.pdf", user_id="someone-else")
+
+        dismissed = inbox.dismiss_former(session, app_settings, "/Test-Inbox/", actor=TEST_ACTOR)
+
+        assert dismissed == 1
+        session.refresh(old)
+        session.refresh(theirs)
+        assert old.status is DocumentStatus.dismissed
+        assert old.webdav_path == "/Test-Inbox/old.pdf"
+        assert theirs.status is DocumentStatus.pending
+        assert inbox.counts(session, OWNER) == {"analyse": 0, "ready": 0, "done": 0, "trashed": 0}
+        assert inbox.former_watch_folders(session, app_settings) == []
+
+    def test_the_current_watch_folder_is_never_dismissed(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        app_settings.watch_folder_path = "/Test-Inbox"
+        waiting = document(session, "scan.pdf")
+
+        assert inbox.dismiss_former(session, app_settings, "/Test-Inbox", actor=TEST_ACTOR) == 0
+        session.refresh(waiting)
+        assert waiting.status is DocumentStatus.pending
+
+
 class TestEstimate:
     def test_tokens_and_cost_from_past_calls_with_the_same_model(self, session: Session) -> None:
         configuration = add_configuration(session)
@@ -690,6 +739,25 @@ class TestApi:
             app.dependency_overrides.pop(get_webdav, None)
         assert trashed.status_code == 200
         assert set(trashed.json()) == {"trashed", "failed"}
+
+    def test_former_watch_folders_route(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            user_id = signed_in_user_id()
+            settings = settings_service.get_settings(session, user_id)
+            settings.watch_folder_path = "/Scans"
+            session.add(settings)
+            session.commit()
+            document(session, "old.pdf", user_id=user_id)
+
+        body = client.get("/api/v1/inbox?group=ready").json()
+        assert body["former_folders"] == [{"folder": "/Test-Inbox", "count": 1}]
+
+        dismissed = client.post("/api/v1/documents/dismiss-former", json={"folder": "/Test-Inbox"})
+        assert dismissed.json() == {"dismissed": 1}
+        assert client.get("/api/v1/inbox?group=ready").json()["former_folders"] == []
+        assert (
+            client.post("/api/v1/documents/dismiss-former", json={"folder": ""}).status_code == 422
+        )
 
     def test_endpoint_status_route(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
