@@ -24,6 +24,8 @@ export const queryKeys = {
   endpointStatuses: ["ai", "endpoints", "status"] as const,
   configurations: ["configurations"] as const,
   builtinPrompts: ["builtin-prompts"] as const,
+  // Under configurations, so every configuration or connection write refetches it.
+  replyLimits: ["configurations", "reply-limits"] as const,
   // Prefix of every configuration preview, for invalidating them all at once.
   configurationPreviews: ["configurations", "preview"] as const,
   configurationPreview: (id: string) => ["configurations", "preview", id] as const,

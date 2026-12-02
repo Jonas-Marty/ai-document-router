@@ -19,6 +19,7 @@ import {
   Field,
   PromptField,
   StepParameters,
+  StepWindow,
 } from "@/components/lab/StepFields";
 import { PromptBlock } from "@/components/review/PromptDetails";
 import { ErrorState } from "@/components/shared/ErrorState";
@@ -40,6 +41,7 @@ import {
   useConfigurationPreview,
   useConfigurations,
   useCreateConfiguration,
+  useReplyLimits,
   useUpdateConfiguration,
 } from "@/hooks/useAiConfig";
 import { useModelsByEndpoint } from "@/hooks/useModelsByEndpoint";
@@ -118,6 +120,11 @@ function ConfigurationForm({
   const models = useModelsByEndpoint();
   const create = useCreateConfiguration();
   const update = useUpdateConfiguration();
+  const limits = useReplyLimits();
+  const limitFor = (step: "reading" | "filing") =>
+    limits.data?.find(
+      (limit) => limit.configuration_id === configuration?.id && limit.step === step,
+    );
   const [saveError, setSaveError] = useState<string | null>(null);
   const methods = useForm<ConfigurationFormValues>({
     resolver: zodResolver(configurationFormSchema),
@@ -240,6 +247,7 @@ function ConfigurationForm({
                   step="reading"
                   instructionsHelp="Added to every page batch, e.g. the language your documents are in."
                 />
+                <StepWindow step="reading" endpoints={endpoints} limit={limitFor("reading")} />
               </>
             )}
           </CardContent>
@@ -310,6 +318,7 @@ function ConfigurationForm({
               step="filing"
               instructionsHelp="Your own filing rules, e.g. where insurance letters go."
             />
+            <StepWindow step="filing" endpoints={endpoints} limit={limitFor("filing")} />
           </CardContent>
         </Card>
 

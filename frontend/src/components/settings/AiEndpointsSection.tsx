@@ -29,6 +29,7 @@ import {
   useAiEndpoints,
   useCreateAiEndpoint,
   useDeleteAiEndpoint,
+  useReplyLimits,
   useUpdateAiEndpoint,
 } from "@/hooks/useAiConfig";
 import { useListAiModels } from "@/hooks/useSettings";
@@ -41,6 +42,7 @@ import {
   type Currency,
 } from "@/services/api/types";
 import { ModelPicker, optionsWithCurrent } from "./ModelPicker";
+import { ReplyLimits } from "./ReplyLimits";
 import { type EndpointFormValues, endpointFormSchema, optionalNumber } from "./settingsSchemas";
 
 const JSON_MODE_LABELS: Record<AiJsonMode, string> = {
@@ -65,6 +67,8 @@ function priceLabel(price: AiModelPrice, currency: Currency): string {
  * the section. Which model each step uses is set per configuration, in the Lab. */
 export function AiEndpointsSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const endpoints = useAiEndpoints();
+  // Supplementary: if it fails to load, the cards simply go without it.
+  const limits = useReplyLimits();
   const deleteEndpoint = useDeleteAiEndpoint();
   // `null` means the add form; a string is the id being edited; `undefined` means neither.
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
@@ -176,6 +180,13 @@ export function AiEndpointsSection({ onDirtyChange }: { onDirtyChange: (dirty: b
                     >
                       <Trash2 aria-hidden="true" />
                     </Button>
+                  </div>
+                  <div className="basis-full">
+                    <ReplyLimits
+                      limits={(limits.data ?? []).filter(
+                        (limit) => limit.endpoint_id === endpoint.id,
+                      )}
+                    />
                   </div>
                 </div>
               ),

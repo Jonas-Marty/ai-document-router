@@ -16,6 +16,7 @@ vi.mock("@/services/api/client", () => ({
     createConfiguration: vi.fn(),
     updateConfiguration: vi.fn(),
     previewConfiguration: vi.fn(),
+    listReplyLimits: vi.fn(),
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -98,6 +99,7 @@ describe("ConfigurationEditorPage", () => {
     vi.mocked(apiClient.getBuiltinPrompts).mockResolvedValue(BUILTINS);
     vi.mocked(apiClient.listAiEndpoints).mockResolvedValue([ENDPOINT]);
     vi.mocked(apiClient.listAiModels).mockResolvedValue({ models: ["qwen3:8b", "gemma3"] });
+    vi.mocked(apiClient.listReplyLimits).mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -238,5 +240,36 @@ describe("ConfigurationEditorPage", () => {
 
     expect(await screen.findByText("[The document's text goes here]")).toBeInTheDocument();
     expect(apiClient.previewConfiguration).toHaveBeenCalledWith("c1");
+  });
+
+  it("draws the filing output limit in the connection's window as it is edited", async () => {
+    vi.mocked(apiClient.listReplyLimits).mockResolvedValue([
+      {
+        configuration_id: "c1",
+        configuration_name: "Daily",
+        is_default: true,
+        step: "filing",
+        endpoint_id: "ep1",
+        model_name: "qwen3:8b",
+        output_limit: 2048,
+        context_limit: 16384,
+        typical_prompt: 6000,
+        calls: 10,
+        ran_out: 9,
+        suggested: 8192,
+      },
+    ]);
+    const user = userEvent.setup();
+    renderEditor("/lab/configurations/c1");
+
+    expect(await screen.findByText("≈6,000 prompt · 2,048 output · 8,336 free")).toBeVisible();
+    expect(screen.getByText(/about 6,000 is this configuration's prompt/)).toBeVisible();
+    expect(screen.getByText(/9 replies in the last 7 days used all 2,048/)).toBeVisible();
+
+    const limit = screen.getAllByLabelText("Output limit (tokens)").at(-1) as HTMLElement;
+    await user.clear(limit);
+    await user.type(limit, "8192");
+
+    expect(await screen.findByText("≈6,000 prompt · 8,192 output · 2,192 free")).toBeVisible();
   });
 });

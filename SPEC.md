@@ -1231,6 +1231,35 @@ than the step's output limit.
 The context size itself is the connection's, not a configuration's: an OpenAI-compatible
 request cannot set it, so it is whatever the server was started with.
 
+### 6.3d Output limits beside the context limit (`services/reply_limits.py`)
+
+The two limits are easy to mix up, so Settings shows them on one scale. The connection's
+context limit is the whole request, prompt and reply; a step's output limit is the part of it
+the model may write, thinking included, and what is sent is the smaller of the output limit
+and what the prompt leaves (6.3b).
+
+`GET /configurations/reply-limits` lists every model step of the user's configurations
+(filing always, reading only for a vision model), default first, with its connection, output
+limit, the connection's context limit, and the step's typical prompt: the 90th-percentile
+`prompt_tokens` (nearest rank) of its last 50 calls on that connection that got a reply. It
+also counts the calls of the last 7 days whose `completion_tokens` reached the current
+output limit (calls that used all of it, and so were or would have been cut off) and
+suggests a raise: the largest of 4,096, 8,192, 16,384 and 32,768 that is no more than the
+context limit minus the typical prompt, offered only when at least 5 calls were measured, at
+least one ran out, the connection has a context limit, and the suggestion is above the current
+limit. `POST /configurations/{id}/output-limit` (`{step, max_tokens}`) sets that one value,
+within the configuration's 256–32,768 range, and is audited as a configuration edit.
+
+Each connection card in Settings lists its steps under "How long a reply may be, per step":
+the configuration (linking to it in the Lab), step, model and output limit, and a bar whose
+bracket is the context limit, split into prompt, output and free; an output limit past the
+window's end is drawn beyond the bracket, hatched, as never sent. A step that ran out says how
+often, and with a suggestion offers "Raise to N" (one click) and "Edit in the Lab". Without a
+context limit the row asks for one instead of drawing a bar. The Lab's configuration editor
+draws the same bar under each model step, following the connection and output limit as they
+are edited, with the measured prompt while the step is still on the connection it was
+measured on.
+
 ### 6.4 Approve, trash, revert (`services/router.py`)
 
 **Approve** — synchronous, the user is waiting.

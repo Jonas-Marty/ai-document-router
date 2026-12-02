@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/services/api/errors";
-import type { AiEndpoint } from "@/services/api/types";
+import type { AiEndpoint, StepLimit } from "@/services/api/types";
 import { AiEndpointsSection } from "./AiEndpointsSection";
 
 vi.mock("@/services/api/client", () => ({
@@ -13,6 +14,8 @@ vi.mock("@/services/api/client", () => ({
     updateAiEndpoint: vi.fn(),
     deleteAiEndpoint: vi.fn(),
     listAiModels: vi.fn(),
+    listReplyLimits: vi.fn(),
+    setOutputLimit: vi.fn(),
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -35,12 +38,32 @@ function endpoint(overrides: Partial<AiEndpoint> = {}): AiEndpoint {
   };
 }
 
+function stepLimit(overrides: Partial<StepLimit> = {}): StepLimit {
+  return {
+    configuration_id: "c1",
+    configuration_name: "Daily",
+    is_default: true,
+    step: "filing",
+    endpoint_id: "ep-1",
+    model_name: "qwen3",
+    output_limit: 2048,
+    context_limit: 16384,
+    typical_prompt: 6000,
+    calls: 10,
+    ran_out: 9,
+    suggested: 8192,
+    ...overrides,
+  };
+}
+
 function renderSection() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onDirtyChange = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
-      <AiEndpointsSection onDirtyChange={onDirtyChange} />
+      <MemoryRouter>
+        <AiEndpointsSection onDirtyChange={onDirtyChange} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { onDirtyChange };
@@ -49,6 +72,7 @@ function renderSection() {
 describe("AiEndpointsSection", () => {
   beforeEach(() => {
     vi.mocked(apiClient.listAiEndpoints).mockResolvedValue([]);
+    vi.mocked(apiClient.listReplyLimits).mockResolvedValue([]);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -373,5 +397,81 @@ describe("AiEndpointsSection", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  describe("reply limits", () => {
+    beforeEach(() => {
+      vi.mocked(apiClient.listAiEndpoints).mockResolvedValue([
+        endpoint({ context_limit: 16384 }),
+        endpoint({ id: "ep-2", name: "Infomaniak" }),
+      ]);
+    });
+
+    it("draws each step's output limit inside its own connection's window", async () => {
+      vi.mocked(apiClient.listReplyLimits).mockResolvedValue([
+        stepLimit({ ran_out: 0, suggested: null }),
+        stepLimit({
+          configuration_id: "c2",
+          configuration_name: "Elsewhere",
+          endpoint_id: "ep-2",
+          ran_out: 0,
+          suggested: null,
+        }),
+      ]);
+      renderSection();
+
+      expect(await screen.findAllByText("≈6,000 prompt · 2,048 output · 8,336 free")).toHaveLength(
+        2,
+      );
+      expect(screen.getAllByText("Context limit 16,384")).toHaveLength(2);
+      expect(screen.getByRole("link", { name: "Daily" })).toHaveAttribute(
+        "href",
+        "/lab/configurations/c1",
+      );
+      expect(screen.queryByRole("button", { name: /Raise to/ })).toBeNull();
+    });
+
+    it("shows an output limit past the window as never sent", async () => {
+      vi.mocked(apiClient.listReplyLimits).mockResolvedValue([
+        stepLimit({ output_limit: 16000, ran_out: 0, suggested: null }),
+      ]);
+      renderSection();
+
+      expect(
+        await screen.findByText(
+          "≈6,000 prompt · 10,384 of 16,000 output sent · 5,616 beyond the window",
+        ),
+      ).toBeVisible();
+      expect(screen.getByText(/replies get about 10,384 here/)).toBeVisible();
+    });
+
+    it("raises a step that keeps running out to the suggested limit in one click", async () => {
+      vi.mocked(apiClient.listReplyLimits).mockResolvedValue([stepLimit()]);
+      vi.mocked(apiClient.setOutputLimit).mockResolvedValue(
+        {} as Awaited<ReturnType<typeof apiClient.setOutputLimit>>,
+      );
+      const user = userEvent.setup();
+      renderSection();
+
+      expect(await screen.findByText(/9 replies in the last 7 days used all 2,048/)).toBeVisible();
+      expect(screen.getByText(/so up to 10,384 fits/)).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Raise to 8,192" }));
+
+      await waitFor(() =>
+        expect(apiClient.setOutputLimit).toHaveBeenCalledWith("c1", "filing", 8192),
+      );
+      // Refetched, so the row shows the new limit rather than the stale suggestion.
+      await waitFor(() => expect(apiClient.listReplyLimits).toHaveBeenCalledTimes(2));
+    });
+
+    it("asks for the context limit when the connection has none", async () => {
+      vi.mocked(apiClient.listReplyLimits).mockResolvedValue([
+        stepLimit({ endpoint_id: "ep-2", context_limit: null, suggested: null, ran_out: 0 }),
+      ]);
+      renderSection();
+
+      expect(await screen.findByText(/Set this connection's context limit/)).toBeVisible();
+      expect(screen.queryByText(/Context limit 16,384/)).toBeNull();
+    });
   });
 });

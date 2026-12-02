@@ -434,6 +434,28 @@ class ConfigurationRead(ConfigurationWrite):
     is_default: bool
 
 
+class StepLimitRead(BaseModel):
+    """One model step against its connection's window (SPEC 6.3d)."""
+
+    configuration_id: str
+    configuration_name: str
+    is_default: bool
+    step: Literal["reading", "filing"]
+    endpoint_id: str
+    model_name: str | None
+    output_limit: int
+    context_limit: int | None
+    typical_prompt: int | None
+    calls: int
+    ran_out: int
+    suggested: int | None
+
+
+class OutputLimitWrite(BaseModel):
+    step: Literal["reading", "filing"]
+    max_tokens: int
+
+
 class BuiltinPromptsRead(BaseModel):
     reading: str
     filing_one_call: str

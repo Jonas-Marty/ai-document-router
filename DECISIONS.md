@@ -1317,3 +1317,11 @@ meaningful. One line of "why" each; not a full ADR log.
   of the content. Shrinking every gap broke table alignment; dropping only the columns blank
   on every line keeps it exact at about 2×. An option on the text layer, not a fourth method,
   so every check for `text_layer` (OCR copy, no model, estimate) applies unchanged.
+- **Ran out is measured, not flagged** (SPEC 6.3d). A call counts as having run out when its
+  `completion_tokens` reached the step's *current* output limit, instead of storing
+  `finish_reason` per call: a reply that long would be cut off by today's limit whatever the
+  limit was then, and it works on calls recorded before anyone thought to keep the flag.
+- **The raise suggestion stops at a round step that fits, not at all that fits** (SPEC 6.3d).
+  The app already shrinks the reply for a longer prompt, so offering everything would be safe,
+  but the output limit is also the ceiling on a model thinking in circles; 8,192 of a
+  10,000-token room is the larger margin against that at no cost to a normal reply.

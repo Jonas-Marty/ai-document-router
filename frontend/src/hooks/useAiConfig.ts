@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
-import type { AiEndpointWrite, ConfigurationWrite } from "@/services/api/types";
+import type {
+  AiEndpointWrite,
+  ConfigurationStepName,
+  ConfigurationWrite,
+} from "@/services/api/types";
 import { queryKeys } from "./queryKeys";
 
 export function useAiEndpoints() {
@@ -14,6 +18,14 @@ export function useConfigurations() {
   return useQuery({
     queryKey: queryKeys.configurations,
     queryFn: () => apiClient.listConfigurations(),
+  });
+}
+
+/** Each model step's output limit beside its connection's context limit (SPEC 6.3d). */
+export function useReplyLimits() {
+  return useQuery({
+    queryKey: queryKeys.replyLimits,
+    queryFn: () => apiClient.listReplyLimits(),
   });
 }
 
@@ -70,6 +82,13 @@ export function useDuplicateConfiguration() {
 
 export function useMakeDefaultConfiguration() {
   return useInvalidatingMutation((id: string) => apiClient.makeDefaultConfiguration(id));
+}
+
+export function useSetOutputLimit() {
+  return useInvalidatingMutation(
+    ({ id, step, maxTokens }: { id: string; step: ConfigurationStepName; maxTokens: number }) =>
+      apiClient.setOutputLimit(id, step, maxTokens),
+  );
 }
 
 /** Connections and configurations reference each other -- renaming a connection changes how

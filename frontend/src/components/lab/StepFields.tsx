@@ -1,6 +1,8 @@
 import { type ReactNode, useState } from "react";
 import { Controller, type FieldError, useFormContext, useWatch } from "react-hook-form";
+import { Link } from "react-router-dom";
 import { ModelPicker, optionsWithCurrent } from "@/components/settings/ModelPicker";
+import { WindowBar, windowParts } from "@/components/shared/WindowBar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,7 +16,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { ModelsByEndpoint } from "@/hooks/useModelsByEndpoint";
 import { cn } from "@/lib/utils";
-import type { AiEndpoint } from "@/services/api/types";
+import type { AiEndpoint, StepLimit } from "@/services/api/types";
 import {
   type ConfigurationFormValues,
   MAX_INSTRUCTIONS_CHARS,
@@ -244,6 +246,60 @@ export function StepParameters({
         </Field>
       </div>
     </>
+  );
+}
+
+/** The step's output limit inside its connection's window, following the form as it is
+ * edited (SPEC 6.3d). The prompt size is measured from the saved configuration's recent
+ * calls, so it only applies while the step is still on the connection it was measured on. */
+export function StepWindow({
+  step,
+  endpoints,
+  limit,
+}: {
+  step: Step;
+  endpoints: AiEndpoint[];
+  limit: StepLimit | undefined;
+}) {
+  const { control } = useFormContext<ConfigurationFormValues>();
+  const [endpointId, maxTokens] = useWatch({
+    control,
+    name: [`${step}.endpoint_id`, `${step}.max_tokens`],
+  });
+  const endpoint = endpoints.find((candidate) => candidate.id === endpointId);
+  const output = Number(maxTokens);
+  if (!endpoint || !Number.isInteger(output) || output <= 0) return null;
+  const n = (value: number) => value.toLocaleString();
+
+  if (endpoint.context_limit === null) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Set {endpoint.name}'s context limit in <Link to="/settings">Settings</Link> to see how this
+        output limit fits its window.
+      </p>
+    );
+  }
+  const measured = limit?.endpoint_id === endpoint.id ? limit : undefined;
+  const prompt = measured?.typical_prompt ?? null;
+  const parts = windowParts(endpoint.context_limit, prompt ?? 0, output);
+
+  return (
+    <div className="space-y-2">
+      <WindowBar context={endpoint.context_limit} prompt={prompt} output={output} />
+      <p className="text-sm text-muted-foreground">
+        {prompt !== null
+          ? `Of ${endpoint.name}'s ${n(endpoint.context_limit)}-token window, about ${n(prompt)} is this configuration's prompt, so up to ${n(parts.sent + parts.free)} fits.`
+          : `${endpoint.name}'s window is ${n(endpoint.context_limit)} tokens, prompt and reply together. The prompt is measured once this configuration has run.`}{" "}
+        <Link to="/settings">Change the window in Settings</Link>
+      </p>
+      {measured && measured.ran_out > 0 && (
+        <p className="text-sm text-amber-800 dark:text-amber-300">
+          With thinking on, the reasoning comes out of this limit too:{" "}
+          {measured.ran_out === 1 ? "1 reply" : `${measured.ran_out} replies`} in the last 7 days
+          used all {n(measured.output_limit)} tokens and got cut off.
+        </p>
+      )}
+    </div>
   );
 }
 

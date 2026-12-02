@@ -23,6 +23,7 @@ import type {
   BulkTrashResponse,
   Configuration,
   ConfigurationPreviewCall,
+  ConfigurationStepName,
   ConfigurationWrite,
   CostReport,
   CreateFolderRequest,
@@ -49,6 +50,7 @@ import type {
   Settings,
   SettingsUpdate,
   StartRunRequest,
+  StepLimit,
   TestSet,
   TestSetDetail,
 } from "./types";
@@ -112,6 +114,12 @@ export interface ApiClient {
   deleteConfiguration(id: string): Promise<void>;
   duplicateConfiguration(id: string): Promise<Configuration>;
   makeDefaultConfiguration(id: string): Promise<Configuration>;
+  listReplyLimits(): Promise<StepLimit[]>;
+  setOutputLimit(
+    id: string,
+    step: ConfigurationStepName,
+    maxTokens: number,
+  ): Promise<Configuration>;
   previewConfiguration(id: string): Promise<ConfigurationPreviewCall[]>;
   listTestSets(): Promise<TestSet[]>;
   getTestSet(id: string): Promise<TestSetDetail>;
@@ -341,6 +349,22 @@ export class HttpApiClient implements ApiClient {
 
   makeDefaultConfiguration(id: string): Promise<Configuration> {
     return this.request<Configuration>("POST", `/configurations/${encodeURIComponent(id)}/default`);
+  }
+
+  listReplyLimits(): Promise<StepLimit[]> {
+    return this.request<StepLimit[]>("GET", "/configurations/reply-limits");
+  }
+
+  setOutputLimit(
+    id: string,
+    step: ConfigurationStepName,
+    maxTokens: number,
+  ): Promise<Configuration> {
+    return this.request<Configuration>(
+      "POST",
+      `/configurations/${encodeURIComponent(id)}/output-limit`,
+      { step, max_tokens: maxTokens },
+    );
   }
 
   previewConfiguration(id: string): Promise<ConfigurationPreviewCall[]> {

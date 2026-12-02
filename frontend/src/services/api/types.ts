@@ -285,7 +285,7 @@ export interface AiEndpointWrite {
   currency: Currency;
 }
 
-/** SPEC 6.3c. The parts a name is assembled from, in the order a template may give. */
+/** SPEC 6.3d. The parts a name is assembled from, in the order a template may give. */
 export type TemplateField = "date" | "sender" | "account" | "title" | "period" | "number";
 
 export interface ArchiveKnowledge {
@@ -293,7 +293,7 @@ export interface ArchiveKnowledge {
   filing_rules: string | null;
 }
 
-/** Learned from approvals, never entered beforehand (SPEC 6.3c). */
+/** Learned from approvals, never entered beforehand (SPEC 6.3d). */
 export interface KnownSender {
   id: string;
   short_name: string;
@@ -353,6 +353,25 @@ export interface ConfigurationWrite {
 export interface Configuration extends ConfigurationWrite {
   id: string;
   is_default: boolean;
+}
+
+export type ConfigurationStepName = "reading" | "filing";
+
+/** One model step against its connection's window (SPEC 6.3d). The context limit is the
+ * whole request, prompt and reply; the output limit is the part the model may write. */
+export interface StepLimit {
+  configuration_id: string;
+  configuration_name: string;
+  is_default: boolean;
+  step: ConfigurationStepName;
+  endpoint_id: string;
+  model_name: string | null;
+  output_limit: number;
+  context_limit: number | null;
+  typical_prompt: number | null; // measured from recent calls; null before the first
+  calls: number;
+  ran_out: number; // replies in the last 7 days that used the whole output limit
+  suggested: number | null;
 }
 
 /** What a configuration without its own system prompt is sent. */

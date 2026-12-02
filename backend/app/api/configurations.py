@@ -1,4 +1,6 @@
-"""Configurations: named ways of reading and filing a document (SPEC 6.3a, 8.13)."""
+"""Configurations: named ways of reading and filing a document (SPEC 6.3a, 6.3d, 8.13)."""
+
+from dataclasses import asdict
 
 from fastapi import APIRouter, status
 
@@ -10,8 +12,10 @@ from app.schemas import (
     ConfigurationRead,
     ConfigurationStepBody,
     ConfigurationWrite,
+    OutputLimitWrite,
+    StepLimitRead,
 )
-from app.services import configurations
+from app.services import configurations, reply_limits
 from app.services.audit import Actor
 from app.services.configurations import ConfigurationInput, StepInput
 
@@ -33,6 +37,12 @@ def builtin_prompts(user: CurrentUserDep) -> BuiltinPromptsRead:
         filing_fields=builtin.filing_fields,
         filing_folder=builtin.filing_folder,
     )
+
+
+@router.get("/configurations/reply-limits")
+def list_reply_limits(session: SessionDep, user: CurrentUserDep) -> list[StepLimitRead]:
+    """Each model step's output limit beside its connection's context limit."""
+    return [StepLimitRead(**asdict(limit)) for limit in reply_limits.list_limits(session, user.id)]
 
 
 @router.post("/configurations", status_code=status.HTTP_201_CREATED)
@@ -64,6 +74,21 @@ def duplicate_configuration(
 ) -> ConfigurationRead:
     copy = configurations.duplicate(session, user.id, configuration_id, actor=Actor.from_user(user))
     return _read(session, copy)
+
+
+@router.post("/configurations/{configuration_id}/output-limit")
+def set_output_limit(
+    configuration_id: str, payload: OutputLimitWrite, session: SessionDep, user: CurrentUserDep
+) -> ConfigurationRead:
+    changed = reply_limits.raise_output_limit(
+        session,
+        user.id,
+        configuration_id,
+        payload.step,
+        payload.max_tokens,
+        actor=Actor.from_user(user),
+    )
+    return _read(session, changed)
 
 
 @router.post("/configurations/{configuration_id}/default")
