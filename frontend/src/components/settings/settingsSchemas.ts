@@ -153,6 +153,7 @@ export const analysisFormSchema = z.object({
     const size = Number(value);
     return Number.isInteger(size) && size >= 1 && size <= 50;
   }, "Between 1 and 50 documents."),
+  auto_analyse: z.boolean(),
 });
 
 export type AnalysisFormValues = z.infer<typeof analysisFormSchema>;

@@ -1306,3 +1306,9 @@ meaningful. One line of "why" each; not a full ADR log.
   imports none of them.
 - **Examples only from today's roots.** Filed documents outside `allowed_root_folders` are
   left out of the prompt's examples, not deleted: re-adding the root brings them back.
+- **Automatic analysis can be switched off** (SPEC 6.2). Off still ingests and OCRs (local,
+  free) so the Inbox stays current; only model calls wait. A per-document
+  `analysis_requested` flag, set by every explicit request and cleared when the run ends,
+  rather than a new proposal status: the To analyse group, retries and the estimate all keep
+  working on `pending` unchanged, and switching it back on runs the backlog with no migration
+  of statuses.

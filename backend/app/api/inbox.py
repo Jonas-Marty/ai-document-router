@@ -65,6 +65,7 @@ def read_inbox(
         senders=result.senders,
         folders=result.folders,
         analysing=result.analysing,
+        auto_analyse=app_settings.auto_analyse,
         former_folders=[
             FormerFolderRead(folder=former.folder, count=former.count)
             for former in inbox.former_watch_folders(session, app_settings)

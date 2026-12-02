@@ -73,6 +73,7 @@ function inboxPage(items: InboxCard[]): InboxPage {
     folders: [],
     analysing: 0,
     former_folders: [],
+    auto_analyse: true,
   };
 }
 

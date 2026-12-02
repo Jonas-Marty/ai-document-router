@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from sqlalchemy import case
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models import (
     AiTask,
@@ -113,7 +113,7 @@ def run_batch(
     not downloaded a second time. `probe` defaults to a real request to each connection,
     looked up per call so tests can replace it.
     """
-    documents = session.exec(
+    query = (
         select(Document)
         .where(Document.user_id == app_settings.user_id)
         .where(Document.proposal_status == ProposalStatus.pending)
@@ -127,7 +127,11 @@ def run_batch(
             Document.discovered_at,  # type: ignore[arg-type]
         )
         .limit(app_settings.proposal_batch_size)
-    ).all()
+    )
+    if not app_settings.auto_analyse:
+        # SPEC 6.2: only what someone asked for. The rest waits in To analyse, unbilled.
+        query = query.where(col(Document.analysis_requested).is_(True))
+    documents = session.exec(query).all()
     if not documents:
         return 0, 0
     if not app_settings.allowed_root_folders:
@@ -574,6 +578,7 @@ def _store(
     document.analysed_at = to_storage(utc_now())
     document.proposal_error = None
     document.waiting_reason = None
+    document.analysis_requested = False
     document.reading_id = reading.id
     document.analysis_usage = usage.to_json() if usage else None
     session.add(document)
@@ -626,6 +631,7 @@ def _fail(
     document.analysed_at = to_storage(utc_now())
     document.proposal_error = reason
     document.waiting_reason = None
+    document.analysis_requested = False
     if reading is not None:
         document.reading_id = reading.id
     document.analysis_usage = usage.to_json() if usage else None

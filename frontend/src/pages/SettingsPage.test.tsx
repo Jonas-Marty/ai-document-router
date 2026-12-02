@@ -47,6 +47,7 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     filename_pattern_hint: null,
     store_ocr_text: true,
     proposal_batch_size: 10,
+    auto_analyse: true,
     ...overrides,
   };
 }

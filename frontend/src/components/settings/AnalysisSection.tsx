@@ -41,7 +41,11 @@ export function AnalysisSection({
 
   function onSubmit(form: AnalysisFormValues) {
     updateSettings.mutate(
-      { ...settings, proposal_batch_size: Number(form.proposal_batch_size) },
+      {
+        ...settings,
+        proposal_batch_size: Number(form.proposal_batch_size),
+        auto_analyse: form.auto_analyse,
+      },
       {
         onSuccess: (saved) => {
           methods.reset(toFormValues(saved), { keepDirtyValues: false });
@@ -69,6 +73,22 @@ export function AnalysisSection({
           </Link>
           .
         </p>
+        <div className="flex items-start gap-3">
+          <input
+            id="auto_analyse"
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 accent-primary"
+            {...register("auto_analyse")}
+          />
+          <div className="space-y-1">
+            <Label htmlFor="auto_analyse">Analyse new documents automatically</Label>
+            <p className="text-sm text-muted-foreground">
+              When off, new scans still arrive in To analyse, but nothing is sent to a model until
+              you select documents and press Analyse. Use it to keep a large backlog from running up
+              costs on its own. Analyses already running finish.
+            </p>
+          </div>
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="proposal_batch_size">Documents per batch</Label>
           <Input
@@ -96,5 +116,8 @@ export function AnalysisSection({
 }
 
 function toFormValues(settings: Settings): AnalysisFormValues {
-  return { proposal_batch_size: String(settings.proposal_batch_size) };
+  return {
+    proposal_batch_size: String(settings.proposal_batch_size),
+    auto_analyse: settings.auto_analyse,
+  };
 }

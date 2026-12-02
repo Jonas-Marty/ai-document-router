@@ -21,6 +21,7 @@ const SETTINGS: Settings = {
   filename_pattern_hint: null,
   store_ocr_text: true,
   proposal_batch_size: 10,
+  auto_analyse: true,
 };
 
 function renderSection() {
@@ -70,6 +71,21 @@ describe("AnalysisSection", () => {
         ...SETTINGS,
         proposal_batch_size: 20,
       }),
+    );
+  });
+
+  it("switches automatic analysis off", async () => {
+    vi.mocked(apiClient.updateSettings).mockImplementation(async (body) => body);
+    const user = userEvent.setup();
+    renderSection();
+    const box = screen.getByLabelText("Analyse new documents automatically");
+    expect(box).toBeChecked();
+
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(apiClient.updateSettings).toHaveBeenCalledWith({ ...SETTINGS, auto_analyse: false }),
     );
   });
 });

@@ -65,6 +65,7 @@ function page(items: InboxCard[], extra: Partial<InboxPageData> = {}): InboxPage
     folders: ["/Finance/WIR Bank/2026"],
     analysing: 0,
     former_folders: [],
+    auto_analyse: true,
     ...extra,
   };
 }
@@ -363,6 +364,19 @@ describe("InboxPage", () => {
     expect(within(items[0] as HTMLElement).getByText("Analysing")).toBeVisible();
     expect(within(items[0] as HTMLElement).getByText("Reading page 2 of 3")).toBeVisible();
     expect(within(items[1] as HTMLElement).queryByText("Analysing")).not.toBeInTheDocument();
+  });
+
+  it("says in To analyse that automatic analysis is off, and where to turn it on", async () => {
+    vi.mocked(apiClient.getInbox).mockResolvedValue(
+      page([card("w", { proposal_status: "pending" })], { auto_analyse: false }),
+    );
+    renderPage("/?tab=analyse");
+
+    expect(await screen.findByText(/Automatic analysis is off/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings → Analysis" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
   });
 
   it("says when nothing in To analyse is being worked on", async () => {

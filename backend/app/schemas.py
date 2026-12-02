@@ -216,6 +216,8 @@ class InboxPageRead(BaseModel):
     senders: list[str]
     folders: list[str]
     analysing: int
+    # Off: To analyse holds documents until someone asks for them (SPEC 6.2).
+    auto_analyse: bool
     # Open documents outside the current watch folder, by the folder they wait in (6.4c).
     former_folders: list["FormerFolderRead"]
 
@@ -316,6 +318,7 @@ class SettingsRead(BaseModel):
     filename_pattern_hint: str | None
     store_ocr_text: bool
     proposal_batch_size: int
+    auto_analyse: bool
 
 
 class SettingsUpdate(BaseModel):
@@ -326,6 +329,7 @@ class SettingsUpdate(BaseModel):
     filename_pattern_hint: str | None = None
     store_ocr_text: bool = True
     proposal_batch_size: int = 10
+    auto_analyse: bool = True
 
 
 class NextcloudRead(BaseModel):

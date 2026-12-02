@@ -32,7 +32,8 @@ from app.models import (
     ReadingMethod,
 )
 from app.schemas import DocumentRead
-from app.services import ai, analysis, extraction, naming, searchable, transcribe
+from app.services import ai, analysis, documents, extraction, naming, searchable, transcribe
+from app.services.analysis import SYSTEM
 from app.services.connections import ResolvedStep
 from app.services.extraction import NO_TEXT_LAYER_MESSAGE, ExtractedDocument
 from app.services.times import utc_now
@@ -547,6 +548,51 @@ class TestWaiting:
         session.refresh(fresh)
         assert fresh.proposal_status == ProposalStatus.ready
         assert waiting.proposal_status == ProposalStatus.pending
+
+
+class TestAutomaticAnalysisOff:
+    """SPEC 6.2: with automatic analysis off, only what someone asked for is analysed."""
+
+    def test_only_requested_documents_run_and_the_rest_wait_unbilled(
+        self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app_settings.auto_analyse = False
+        backlog = add_document(session, "backlog.pdf")
+        asked = add_document(session, "asked.pdf")
+        documents.request_regenerate(session, OWNER, asked.id, actor=SYSTEM)
+        calls = file_with(monkeypatch)
+
+        assert run(session, app_settings) == (1, 0)
+
+        assert len(calls) == 1
+        session.refresh(backlog)
+        session.refresh(asked)
+        assert backlog.proposal_status == ProposalStatus.pending
+        assert asked.proposal_status == ProposalStatus.ready
+        # Done, so it is not run again on its own later.
+        assert asked.analysis_requested is False
+
+    def test_a_retry_of_the_failed_counts_as_asked(
+        self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app_settings.auto_analyse = False
+        failed = add_document(session, proposal_status=ProposalStatus.failed)
+        documents.retry_failed_proposals(session, OWNER, actor=SYSTEM)
+        file_with(monkeypatch)
+
+        assert run(session, app_settings) == (1, 0)
+        session.refresh(failed)
+        assert failed.proposal_status == ProposalStatus.ready
+
+    def test_on_by_default_everything_pending_runs(
+        self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert app_settings.auto_analyse is True
+        add_document(session, "a.pdf")
+        add_document(session, "b.pdf")
+        file_with(monkeypatch)
+
+        assert run(session, app_settings) == (2, 0)
 
 
 class TestReading:

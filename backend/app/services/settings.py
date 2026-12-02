@@ -22,6 +22,7 @@ _LABELS = {
     "filename_pattern_hint": "pattern hint",
     "store_ocr_text": "searchable copies",
     "proposal_batch_size": "batch size",
+    "auto_analyse": "automatic analysis",
 }
 MIN_BATCH_SIZE = 1
 MAX_BATCH_SIZE = 50
@@ -175,6 +176,7 @@ def to_read_schema(settings: AppSettings) -> SettingsRead:
         filename_pattern_hint=settings.filename_pattern_hint,
         store_ocr_text=settings.store_ocr_text,
         proposal_batch_size=settings.proposal_batch_size,
+        auto_analyse=settings.auto_analyse,
     )
 
 
@@ -195,6 +197,7 @@ def update_settings(
         "filename_pattern_hint": payload.filename_pattern_hint,
         "store_ocr_text": payload.store_ocr_text,
         "proposal_batch_size": _validate_batch_size(payload.proposal_batch_size),
+        "auto_analyse": payload.auto_analyse,
     }
     changed = {
         field: {"from": getattr(settings, field), "to": value}

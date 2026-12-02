@@ -155,6 +155,9 @@ class Document(SQLModel, table=True):
     # Why a pending analysis is not running: a connection it needs is unreachable, or there
     # is no configuration yet. None while it simply has not had its turn.
     waiting_reason: str | None = None
+    # Someone asked for this analysis (Analyse, Re-analyse, Retry failed). While automatic
+    # analysis is off these are the only ones the poller runs; cleared when it ends.
+    analysis_requested: bool = Field(default=False, sa_column_kwargs={"server_default": "0"})
     # Tokens spent by the most recent analysis (ai.UsageSummary.to_json). On the document
     # rather than the proposal, because a failed analysis spends tokens too and has no proposal.
     analysis_usage: dict[str, object] | None = Field(default=None, sa_column=Column(JSON))
@@ -245,6 +248,9 @@ class AppSettings(SQLModel, table=True):
     # it, so on a GPU that holds one model at a time this is how many documents share one
     # model load; larger also means a single tick holds the queue longer.
     proposal_batch_size: int = Field(default=10, sa_column_kwargs={"server_default": "10"})
+    # Off: new documents wait in To analyse until someone asks for them (SPEC 6.2), so a
+    # backlog dropped into the watch folder does not run up a bill on its own.
+    auto_analyse: bool = Field(default=True, sa_column_kwargs={"server_default": "1"})
     # Archive knowledge (SPEC 6.3c): the order of the name's fields, and the owner's rules for
     # naming and filing that every configuration is given.
     name_template: list[str] = Field(

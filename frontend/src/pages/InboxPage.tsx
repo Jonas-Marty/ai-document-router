@@ -182,6 +182,17 @@ export default function InboxPage() {
         </p>
       )}
 
+      {group === "analyse" && latest && !latest.auto_analyse && (
+        <p className="rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
+          Automatic analysis is off: new documents wait here until you select them and press
+          Analyse. Turn it back on under{" "}
+          <Link to="/settings" className="underline underline-offset-4">
+            Settings → Analysis
+          </Link>
+          .
+        </p>
+      )}
+
       {group === "analyse" && cards.some((card) => card.proposal_status === "failed") && (
         <Button
           type="button"

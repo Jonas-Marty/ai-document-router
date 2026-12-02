@@ -104,6 +104,7 @@ def request_regenerate(
     document.proposal_status = ProposalStatus.pending
     document.proposal_error = None
     document.waiting_reason = None
+    document.analysis_requested = True
     session.add(document)
     audit.record(
         session,
@@ -142,6 +143,7 @@ def retry_failed_proposals(session: Session, user_id: str, *, actor: Actor) -> i
     for document in failed:
         document.proposal_status = ProposalStatus.pending
         document.proposal_error = None
+        document.analysis_requested = True
         session.add(document)
     audit.record(
         session,

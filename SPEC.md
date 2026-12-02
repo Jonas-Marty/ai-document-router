@@ -135,6 +135,7 @@ ai-document-router/
 | `ocr_error` | str \| null | why no searchable copy could be made |
 | `configuration_id` | FK ai_configuration.id \| null | the configuration to analyse with; null = the user's default (6.3a) |
 | `reading_id` | str \| null | id of the reading the latest analysis filed from; not a foreign key, since `reading` already references `document` |
+| `analysis_requested` | bool, default false | set by Analyse, Re-analyse (`/regenerate`) and Retry failed; cleared when the analysis ends (ready or failed). With `auto_analyse` off, the only documents analysed |
 | `waiting_reason` | str \| null | while `proposal_status=pending`: why the analysis is waiting, e.g. "Read · waiting for Tower to file"; null when it simply has not run yet |
 | `analysis_usage` | JSON \| null | tokens the most recent analysis spent, per task — `UsageSummary` (6.3); set on failure too |
 | `error_message` | str \| null | set when `status = failed` |
@@ -192,6 +193,7 @@ ai-document-router/
 | `filename_pattern_hint` | str \| null |
 | `store_ocr_text` | bool, default true — file a searchable copy of a scan (6.2a) |
 | `proposal_batch_size` | int, default 10 — documents read then filed per poll tick, 1–50 (6.2) |
+| `auto_analyse` | bool, default true — off: only documents someone asked for are analysed (6.2) |
 | `name_template` | JSON list[str], default `["date","sender","account","title","period","number"]` — the order of the name's fields (7.1a); archive knowledge (6.3c) |
 | `filing_rules` | str \| null, ≤ 4000 — the owner's rules for naming and filing, sent to every configuration (6.3c) |
 
@@ -564,6 +566,7 @@ export interface InboxPage {
   senders: string[];            // filter options in this group
   folders: string[];
   analysing: number;            // To analyse: how many are being worked on right now
+  auto_analyse: boolean;        // off: To analyse says so and links to Settings → Analysis
   former_folders: { folder: string; count: number }[]; // 6.4c
 }
 
@@ -584,6 +587,7 @@ export interface Settings {
   filename_pattern_hint: string | null;
   store_ocr_text: boolean;
   proposal_batch_size: number;
+  auto_analyse: boolean;
 }
 
 export type SettingsUpdate = Settings;
@@ -982,7 +986,8 @@ back and logged, and the next user's pass runs regardless.
    folder**; one waiting in a former watch folder does not count (6.4c). A file whose path
    belongs to a `dismissed` document reopens it (`pending`, proposal kept) instead.
 2. For each queued document with `ocr_status=pending`, produce a searchable copy (6.2a).
-3. For each document with `proposal_status=pending`, run its configuration's reading and
+3. For each document with `proposal_status=pending` — only those with `analysis_requested` while
+   the user's `auto_analyse` is off — run its configuration's reading and
    filing steps (6.3a), each as soon as the connection it needs is reachable.
 4. Skip files still being written: ignore anything whose last-modified is under 10 seconds
    old, and anything with a `.part`/`.tmp`/`.crdownload` extension.

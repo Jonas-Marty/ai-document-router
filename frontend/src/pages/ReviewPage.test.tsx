@@ -107,6 +107,7 @@ const SETTINGS: Settings = {
   filename_pattern_hint: null,
   store_ocr_text: true,
   proposal_batch_size: 10,
+  auto_analyse: true,
 };
 
 const FOLDER_CONTEXT: FolderContext = {
@@ -148,6 +149,7 @@ function pageOf(list: Document[]): InboxPage {
     folders: [],
     analysing: 0,
     former_folders: [],
+    auto_analyse: true,
   };
 }
 

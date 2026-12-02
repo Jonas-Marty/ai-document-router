@@ -31,6 +31,7 @@ def test_get_settings_returns_seeded_defaults(client: TestClient) -> None:
         "filename_pattern_hint": None,
         "store_ocr_text": True,
         "proposal_batch_size": 10,
+        "auto_analyse": True,
     }
 
 
@@ -47,6 +48,14 @@ def test_put_settings_stores_the_batch_size(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["proposal_batch_size"] == 3
+
+
+def test_put_settings_switches_automatic_analysis_off(client: TestClient) -> None:
+    response = client.put("/api/v1/settings", json={**VALID_PAYLOAD, "auto_analyse": False})
+
+    assert response.status_code == 200
+    assert response.json()["auto_analyse"] is False
+    assert client.get("/api/v1/inbox").json()["auto_analyse"] is False
 
 
 def test_put_settings_rejects_empty_allowed_roots(client: TestClient) -> None:

@@ -141,6 +141,7 @@ export interface InboxPage {
   senders: string[];
   folders: string[];
   analysing: number; // To analyse only: how many are being worked on right now
+  auto_analyse: boolean;
   /** Open documents outside the current watch folder, by the folder they wait in (6.4c). */
   former_folders: FormerFolder[];
 }
@@ -248,6 +249,7 @@ export interface Settings {
   filename_pattern_hint: string | null;
   store_ocr_text: boolean; // file a searchable copy of a scan instead of the original
   proposal_batch_size: number; // documents read, then filed, per poll tick; 1-50
+  auto_analyse: boolean; // off: only documents someone asked for are analysed (SPEC 6.2)
 }
 
 export type SettingsUpdate = Settings;
