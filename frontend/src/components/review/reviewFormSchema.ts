@@ -10,8 +10,8 @@ import {
 } from "@/lib/naming";
 import type { AIProposal, ApproveRequest, KnownSender } from "@/services/api/types";
 
-// SPEC 8.3's field order 2-4: document date, the name's fields (or the name itself when
-// hand-written), target folder path. The extension is a fixed chip, never editable (7.1).
+// SPEC 8.3's field order 2-4b: the name (typed, or assembled from the fields), document date,
+// the name's fields, target folder path. The extension is a fixed chip, never editable (7.1).
 //
 // The `useForm()` that uses this schema (ReviewPage) MUST pass `mode: "onChange"`. The
 // action bar disables Approve on `formState.isValid` with no separate submit step -- Approve
@@ -33,7 +33,7 @@ export function makeReviewFormSchema(template: readonly TemplateField[] = DEFAUL
       handWritten: z.boolean(),
       name: z.string(),
       folderPath: z.string().min(1, "Choose a target folder."),
-      // SPEC 8.3 3a: learn the sender / the account with this approval. Only with fields.
+      // SPEC 8.3 4a: learn the sender / the account with this approval. Only with fields.
       rememberSender: z.boolean(),
       rememberAccount: z.boolean(),
     })
@@ -98,7 +98,7 @@ export function formValuesFor(proposal: AIProposal | null): ReviewFormValues {
   };
 }
 
-/** Which "Remember …" questions the form asks (SPEC 8.3 3a): a sender that is not a known
+/** Which "Remember …" questions the form asks (SPEC 8.3 4a): a sender that is not a known
  * short name, and an account not yet known for that sender. Compared the way the backend
  * compares (knowledge.remember), so neither side learns what the other thinks it knows.
  * `senders` undefined (still loading) asks nothing rather than something wrong. */

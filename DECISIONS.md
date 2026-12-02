@@ -1325,3 +1325,12 @@ meaningful. One line of "why" each; not a full ADR log.
   The app already shrinks the reply for a longer prompt, so offering everything would be safe,
   but the output limit is also the ceiling on a model thinking in circles; 8,192 of a
   10,000-token room is the larger margin against that at no cost to a normal reply.
+- **The file name is always an editable field** (SPEC 8.3 item 2), not a preview with a
+  ✏️ button or a "Write the name by hand" checkbox: fixing the name is the most common edit,
+  and typing is the switch. The fields are disabled rather than hidden so what the name was
+  built from stays in view, and "Rebuild from the fields" undoes an accidental edit.
+- **The document date stays editable for a hand-written name** (SPEC 8.3 item 3): approve
+  sends it separately from the name, so it still matters after the name stops following it.
+- **The in-page folder picker takes a click as the choice** (SPEC 8.5), with Done instead of
+  Cancel / Select: nothing covers the form, so there is nothing to cancel back to, and the
+  sibling list below follows the folder as it changes.

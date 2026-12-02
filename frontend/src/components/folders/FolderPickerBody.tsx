@@ -31,6 +31,9 @@ export interface FolderPickerBodyProps {
   /** "allowed" (review) confines the tree to the allowed roots; "all" (Settings) browses the
    * whole WebDAV store, since that is where the roots themselves are chosen. */
   scope?: FolderPickerScope;
+  /** In the page rather than a dialog (SPEC 8.5): a click or a new folder is the choice at
+   * once, and the footer has only Done (`onCancel`), since there is nothing to cancel. */
+  inline?: boolean;
 }
 
 export type FolderPickerScope = "allowed" | "all";
@@ -79,6 +82,7 @@ export function FolderPickerBody({
   onCancel,
   enableKeyboardNav,
   scope = "allowed",
+  inline = false,
 }: FolderPickerBodyProps) {
   const rootsQuery = useQuery(treeQuery(scope));
   const createFolder = useCreateFolder();
@@ -158,6 +162,12 @@ export function FolderPickerBody({
     rowRefs.current.get(path)?.scrollIntoView({ block: "nearest" });
   }
 
+  // Arrow keys only move the highlight; a click (or Enter) is the choice.
+  function pick(path: string) {
+    highlight(path);
+    if (inline) onSelect(path);
+  }
+
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (!enableKeyboardNav) return;
     const visible: VisibleEntry[] = [];
@@ -196,6 +206,10 @@ export function FolderPickerBody({
     } else if (e.key === "Enter") {
       e.preventDefault();
       onSelect(selectedPath);
+      if (inline) onCancel();
+    } else if (e.key === "Escape" && inline) {
+      e.preventDefault();
+      onCancel();
     }
   }
 
@@ -219,6 +233,7 @@ export function FolderPickerBody({
         onSuccess: (created) => {
           setExpandedPaths((prev) => new Set(prev).add(creatingUnder));
           setSelectedPath(created.path);
+          if (inline) onSelect(created.path);
           setCreatingUnder(null);
           setNewFolderName("");
           setCreateError(null);
@@ -243,6 +258,8 @@ export function FolderPickerBody({
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter folders…"
             aria-label="Filter folders"
+            // Opened in the page, the button that opened it is gone: focus lands here.
+            autoFocus={inline}
             className="h-8 pl-7 text-sm"
           />
         </div>
@@ -299,7 +316,7 @@ export function FolderPickerBody({
               expandedPaths={expandedPaths}
               childrenByPath={childrenByPath}
               filter={filter}
-              onSelect={highlight}
+              onSelect={pick}
               onToggle={handleToggle}
               registerRef={registerRef}
             />
@@ -352,22 +369,35 @@ export function FolderPickerBody({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 border-t border-border p-3">
-        <p
-          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-          title={selectedPath}
-        >
-          {selectedPath || "No folder selected"}
-        </p>
-        <div className="flex shrink-0 gap-2">
-          <Button variant="outline" size="sm" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button size="sm" disabled={!selectedPath} onClick={() => onSelect(selectedPath)}>
-            Select
+      {inline ? (
+        <div className="flex justify-end border-t border-border p-3">
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-11 w-full sm:h-8 sm:w-auto"
+            onClick={onCancel}
+          >
+            Done
           </Button>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 border-t border-border p-3">
+          <p
+            className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
+            title={selectedPath}
+          >
+            {selectedPath || "No folder selected"}
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="outline" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={!selectedPath} onClick={() => onSelect(selectedPath)}>
+              Select
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useFolderContext } from "@/hooks/useFolders";
@@ -15,6 +16,7 @@ vi.mock("@/services/api/client", () => ({
     getSettings: vi.fn(),
     getKnowledge: vi.fn(),
     listKnownSenders: vi.fn(),
+    getFolderTree: vi.fn(),
   },
 }));
 
@@ -78,13 +80,7 @@ function folderContextOf(overrides: Partial<FolderContext> = {}): FolderContext 
   };
 }
 
-function Harness({
-  document,
-  onChooseFolder = () => {},
-}: {
-  document: Document;
-  onChooseFolder?: () => void;
-}) {
+function Harness({ document }: { document: Document }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const methods = useForm<ReviewFormValues>({
     resolver: zodResolver(reviewFormSchema),
@@ -94,25 +90,25 @@ function Harness({
   return (
     <QueryClientProvider client={queryClient}>
       <FormProvider {...methods}>
-        <ConnectedReviewForm document={document} onChooseFolder={onChooseFolder} />
+        <ConnectedReviewForm document={document} />
       </FormProvider>
     </QueryClientProvider>
   );
 }
 
-function ConnectedReviewForm({
-  document,
-  onChooseFolder,
-}: {
-  document: Document;
-  onChooseFolder: () => void;
-}) {
+function ConnectedReviewForm({ document }: { document: Document }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
   const folderContext = useFolderContext(
     document.proposal?.target_folder_path ?? "",
     document.proposal ? `${document.proposal.suggested_name}${document.extension}` : "",
   );
   return (
-    <ReviewForm document={document} folderContext={folderContext} onChooseFolder={onChooseFolder} />
+    <ReviewForm
+      document={document}
+      folderContext={folderContext}
+      folderPickerOpen={pickerOpen}
+      onFolderPickerOpenChange={setPickerOpen}
+    />
   );
 }
 
@@ -274,11 +270,12 @@ describe("ReviewForm", () => {
 
       expect(screen.getByLabelText("Sender")).toHaveValue("Swisscom");
       expect(screen.getByLabelText("Title")).toHaveValue("Rechnung");
-      const preview = screen.getByLabelText("Assembled file name");
-      expect(preview).toHaveTextContent("2026.05.18 Swisscom Rechnung");
+      const name = screen.getByLabelText("File name");
+      expect(name).toHaveValue("2026.05.18 Swisscom Rechnung");
+      expect(screen.getByText("Built from the fields below")).toBeVisible();
 
       await user.type(screen.getByLabelText(/Number/), "9291491");
-      expect(preview).toHaveTextContent("2026.05.18 Swisscom Rechnung 9291491");
+      expect(name).toHaveValue("2026.05.18 Swisscom Rechnung 9291491");
     });
 
     it("says which required field is missing", async () => {
@@ -292,19 +289,39 @@ describe("ReviewForm", () => {
       expect(await screen.findByText("Sender is required.")).toBeInTheDocument();
     });
 
-    it("hands the assembled name over to an editable one, and gives the fields back", async () => {
+    it("locks the fields once the name is typed in, and rebuilds it from them", async () => {
       vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
       vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
       const user = userEvent.setup();
       render(<Harness document={fieldDocument} />);
 
-      await user.click(screen.getByLabelText("Write the name by hand"));
+      const name = screen.getByLabelText("File name");
+      await user.type(name, " Mai");
 
-      expect(screen.queryByLabelText("Sender")).not.toBeInTheDocument();
-      expect(screen.getByLabelText(/file name/i)).toHaveValue("2026.05.18 Swisscom Rechnung");
-
-      await user.click(screen.getByLabelText("Write the name by hand"));
+      expect(name).toHaveValue("2026.05.18 Swisscom Rechnung Mai");
+      expect(screen.getByText("Written by hand")).toBeVisible();
+      // Still shown, so it is clear what the name no longer follows.
+      expect(screen.getByLabelText("Sender")).toBeDisabled();
       expect(screen.getByLabelText("Sender")).toHaveValue("Swisscom");
+
+      await user.click(screen.getByRole("button", { name: "Rebuild from the fields" }));
+
+      expect(name).toHaveValue("2026.05.18 Swisscom Rechnung");
+      expect(screen.getByLabelText("Sender")).toBeEnabled();
+    });
+
+    it("keeps a pasted line break out of the name", async () => {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+      const user = userEvent.setup();
+      render(<Harness document={fieldDocument} />);
+
+      const name = screen.getByLabelText("File name");
+      await user.clear(name);
+      await user.click(name);
+      await user.paste("Swisscom\nRechnung");
+
+      expect(name).toHaveValue("Swisscom Rechnung");
     });
 
     it("asks to remember a new sender and account, unticked, and not what is known", async () => {
@@ -318,7 +335,7 @@ describe("ReviewForm", () => {
 
       // A known sender with no account: nothing to ask yet.
       await waitFor(() => expect(apiClient.listKnownSenders).toHaveBeenCalled());
-      expect(screen.queryByText("Remember for next time")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Remember/)).not.toBeInTheDocument();
 
       await user.type(screen.getByLabelText(/Account/), "CH33 0070");
       const account = await screen.findByLabelText("Remember CH33 0070 for Swisscom");
@@ -330,6 +347,21 @@ describe("ReviewForm", () => {
       expect(screen.getByLabelText("Remember “Salt” as a sender")).not.toBeChecked();
     });
 
+    it("explains what remembering a sender does when the ⓘ is tapped", async () => {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+      vi.mocked(apiClient.listKnownSenders).mockResolvedValue([]);
+      const user = userEvent.setup();
+      render(<Harness document={fieldDocument} />);
+
+      const info = await screen.findByRole("button", { name: "What remembering a sender does" });
+      expect(info).toHaveAttribute("aria-expanded", "false");
+      await user.click(info);
+
+      expect(info).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("note")).toHaveTextContent("Adds “Swisscom” to your known senders.");
+    });
+
     it("orders the fields and the name as the owner's template says", async () => {
       vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
       vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
@@ -339,10 +371,10 @@ describe("ReviewForm", () => {
       });
       render(<Harness document={fieldDocument} />);
 
-      const preview = screen.getByLabelText("Assembled file name");
-      await waitFor(() => expect(preview).toHaveTextContent("Swisscom Rechnung 2026.05.18"));
+      const name = screen.getByLabelText("File name");
+      await waitFor(() => expect(name).toHaveValue("Swisscom Rechnung 2026.05.18"));
       const labels = screen.getAllByRole("textbox").map((input) => input.id);
-      expect(labels).toEqual(["review-sender", "review-title"]);
+      expect(labels).toEqual(["review-name", "review-sender", "review-title"]);
     });
   });
 
@@ -351,8 +383,64 @@ describe("ReviewForm", () => {
     vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
     render(<Harness document={baseDocument} />);
 
-    expect(screen.getByLabelText("Write the name by hand")).toBeChecked();
-    expect(screen.queryByLabelText("Sender")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("File name")).toHaveValue("2026.05.18 Test Invoice");
+    expect(screen.getByText("Written by hand")).toBeVisible();
+    expect(screen.getByLabelText("Sender")).toBeDisabled();
+  });
+
+  it("chooses the folder in the page and folds the picker back with Done", async () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    vi.mocked(apiClient.getFolderTree).mockImplementation(async (path?: string) =>
+      path === undefined
+        ? [
+            {
+              path: "/Documents",
+              name: "Documents",
+              has_children: true,
+              children: null,
+              file_count: 0,
+              recent_files: [],
+            },
+          ]
+        : [
+            {
+              path: "/Documents/Finance",
+              name: "Finance",
+              has_children: false,
+              children: null,
+              file_count: 0,
+              recent_files: [],
+            },
+            {
+              path: "/Documents/Health",
+              name: "Health",
+              has_children: false,
+              children: null,
+              file_count: 0,
+              recent_files: [],
+            },
+          ],
+    );
+    const user = userEvent.setup();
+    render(<Harness document={baseDocument} />);
+
+    await user.click(screen.getByRole("button", { name: "Target folder" }));
+
+    const picker = await screen.findByRole("region", { name: "Target folder" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(picker).toHaveTextContent("/Documents/FinanceSuggested");
+    await user.click(await screen.findByText("Health"));
+    expect(picker).toHaveTextContent("/Documents/Health");
+    expect(picker).not.toHaveTextContent("Suggested");
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(screen.queryByRole("region", { name: "Target folder" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Target folder" })).toHaveTextContent(
+      "/Documents/Health",
+    );
+    expect(screen.getByRole("button", { name: "Target folder" })).toHaveFocus();
   });
 
   it("shows a blocking error for a forbidden character as the user types (mode: onChange)", async () => {

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { FolderPicker } from "@/components/folders/FolderPicker";
 import { ActionBar } from "@/components/review/ActionBar";
 import type { DesktopDocumentPaneHandle } from "@/components/review/DesktopDocumentPane";
 import { DesktopDocumentPane } from "@/components/review/DesktopDocumentPane";
@@ -306,13 +305,13 @@ function DocumentReview({
   const canApprove = methods.formState.isValid && !collision;
 
   // SPEC 8.4: no keyboard shortcuts on mobile at all. Also suppressed while the folder
-  // picker or the cheat sheet itself has focus trapped, so their own key handling isn't
-  // fought by this global listener.
+  // picker is open (its tree has arrow keys and Enter of its own) or the cheat sheet has
+  // focus trapped, so their key handling isn't fought by this global listener.
   useReviewShortcuts(isDesktop && !isPendingProposal && !pickerOpen && !cheatSheetOpen, {
     onApprove: () => canApprove && submitApprove(),
     onLater: handleLater,
     onOpenFolderPicker: () => setPickerOpen(true),
-    onFocusName: () => methods.setFocus(methods.getValues("handWritten") ? "name" : "sender"),
+    onFocusName: () => methods.setFocus("name"),
     onPrevPage: () => viewerRef.current?.prevPage(),
     onNextPage: () => viewerRef.current?.nextPage(),
     onOpenCheatSheet: () => setCheatSheetOpen(true),
@@ -323,7 +322,8 @@ function DocumentReview({
       <ReviewForm
         document={document}
         folderContext={folderContext}
-        onChooseFolder={() => setPickerOpen(true)}
+        folderPickerOpen={pickerOpen}
+        onFolderPickerOpenChange={setPickerOpen}
         producedBy={
           <ProducedBy
             document={document}
@@ -362,14 +362,6 @@ function DocumentReview({
 
   const dialogs = (
     <>
-      <FolderPicker
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        value={folderPath}
-        onSelect={(path) =>
-          methods.setValue("folderPath", path, { shouldValidate: true, shouldDirty: true })
-        }
-      />
       <RerunDialog
         open={rerunOpen}
         onOpenChange={setRerunOpen}

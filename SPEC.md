@@ -1601,20 +1601,29 @@ filename and size shown above, muted.
 
 *Form:* in this order —
 1. Confidence badge (or the analysis error) + "Scanned 3 months ago", absolute time on hover.
-2. Document date (date input; required unless the name is hand-written).
-3. Name fields (7.1a): Sender and Title required, Account, Period and Number optional — each
-   its own text input, on two columns from the `sm` breakpoint. Below them the assembled name
-   live, monospace, with the extension as a fixed chip, and a "Write the name by hand"
-   checkbox. Ticking it hides the fields and shows the name as an editable input, prefilled
-   with the assembled name; unticking returns to the fields as they were. A proposal from
-   before fields existed opens with the checkbox ticked. Field errors show under the field;
-   7.1 errors on the assembled name show under the preview. The fields are assembled in the
-   owner's template order.
-3a. **Remember.** With fields, when the sender is not a known short name a checkbox
-   "Remember “WIR Bank” as a sender", and when the account is not known for that sender
-   "Remember 738.953-48.5800 for WIR Bank". Both start unticked and are sent with the
-   approve; nothing is learned without them. Hidden for a hand-written name.
-4. Target folder — breadcrumb display + "Choose folder" button.
+2. **File name** — first and largest, in its own panel: one editable field, monospace, that
+   wraps rather than scrolls, with the extension as a fixed chip. It shows the name the
+   fields (item 4) assemble, in the owner's template order, live. Typing in it makes the
+   name hand-written: the panel says "Written by hand" and offers "Rebuild from the fields",
+   which returns to the fields as they are. A line break typed or pasted becomes a space. A
+   proposal from before fields existed opens hand-written. 7.1 errors, the collision and
+   the pattern warning show under it; a name that matches the pattern says so.
+3. Document date (date input; required unless the name is hand-written). It is saved with
+   the document either way; while the name is hand-written a line says it no longer changes
+   the name.
+4. Name fields (7.1a): Sender and Title required, Account, Period and Number optional — each
+   its own text input, on two columns from the `sm` breakpoint. Field errors show under the
+   field. While the name is hand-written they stay in view but disabled, in a dashed group
+   headed "Not used while the name is hand-written".
+4a. **Remember.** With fields, when the sender is not a known short name a checkbox
+   "Remember “WIR Bank” as a sender" under Sender, and when the account is not known for
+   that sender "Remember 738.953-48.5800 for WIR Bank" under Account. Both start unticked
+   and are sent with the approve; nothing is learned without them. Hidden for a hand-written
+   name. Each has an ⓘ saying what it does (6.3c: the AI is told to use the sender's short
+   name / copy the account exactly when a later document shows it; Archive knowledge can
+   change it): a tooltip on hover or focus on desktop, a note opened by a tap below `lg`.
+4b. Target folder — the path with "Change", which opens the folder picker in the page in its
+   place (8.5).
 5. **Produced by** — a bordered block: the configuration's name, how the document was read,
    and the connection · model that filed it, and when the latest analysis finished
    ("Analysed …" or "Failed …", date and time); then `Re-analyse` (with the document's own
@@ -1650,7 +1659,7 @@ Single column, in this order:
 - Sibling files as a compact list rather than a table.
 - **Sticky bottom action bar**, safe-area padded: `Approve & move` full width primary, with
   Later and trash as icon buttons beside it. Trash keeps its confirmation dialog.
-- Folder picker opens as a **full-screen sheet**, not a modal dialog.
+- The folder picker opens in the page, as on desktop (8.5), with 44 px rows and Done.
 - No keyboard shortcuts and no resizable split on mobile — do not render that machinery.
 
 ### 8.5 Folder picker
@@ -1658,9 +1667,15 @@ Single column, in this order:
 Lazy tree, one level per `/folders/tree` call. Roots are `allowed_root_folders` — nothing
 outside is reachable or selectable. A watch folder inside a root is left out of the tree:
 approve refuses it (7.3). Auto-expands to and highlights the current selection.
-Type-to-filter over loaded nodes. `New folder` creates under the selected node. Footer shows
-the selected path with Cancel / Select. Desktop: dialog with arrow-key navigation and Enter
-to select. Mobile: full-screen sheet, tap to select. Below the tree, the highlighted
+Type-to-filter over loaded nodes. `New folder` creates under the selected node.
+
+In Review it opens in the page, under Target folder, with no overlay: the filter has focus,
+a click or tap on a folder (or a folder just created) is the target at once, and Done (or
+Escape) folds it back to the one-line Target folder, focus returning to its button. On
+desktop arrow keys move through the tree and Enter takes the highlighted folder and closes
+it; the review shortcuts are off while it is open. In Settings, where the roots themselves
+are chosen, it is a dialog on desktop and a full-screen sheet on mobile, with the selected
+path and Cancel / Select in the footer, arrow keys and Enter on desktop. Below the tree, the highlighted
 folder's newest 20 files and `+ N more`; pressing it loads the rest of that folder, newest
 first (`/folders/context?all=true`). Browsing beyond the allowed folders (Settings) only
 counts them.
