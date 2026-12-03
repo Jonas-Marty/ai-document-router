@@ -194,6 +194,7 @@ ai-document-router/
 | `store_ocr_text` | bool, default true — file a searchable copy of a scan (6.2a) |
 | `proposal_batch_size` | int, default 10 — documents read then filed per poll tick, 1–50 (6.2) |
 | `auto_analyse` | bool, default true — off: only documents someone asked for are analysed (6.2) |
+| `date_format` | str, default `"yyyy-MM-dd"` — how every date is shown and typed (8.7) |
 | `name_template` | JSON list[str], default `["date","sender","account","title","period","number"]` — the order of the name's fields (7.1a); archive knowledge (6.3c) |
 | `filing_rules` | str \| null, ≤ 4000 — the owner's rules for naming and filing, sent to every configuration (6.3c) |
 
@@ -589,6 +590,7 @@ export interface Settings {
   store_ocr_text: boolean;
   proposal_batch_size: number;
   auto_analyse: boolean;
+  date_format: string;          // 8.7; e.g. "dd.MM.yyyy"
 }
 
 export type SettingsUpdate = Settings;
@@ -1721,8 +1723,21 @@ with the name beside it from 1024 px, a single summary dot on phones; polled eve
 
 One form per section, save disabled until dirty, `Discard changes` alongside, unsaved-changes
 navigation guard. Sections: Folders (watch folder, allowed roots list, trash folder), Naming (pattern +
-hint, with a live regex validity check), AI endpoints, Analysis (documents per tick), OCR.
+hint, with a live regex validity check), AI endpoints, Analysis (documents per tick), OCR,
+Display (date format).
 Which models read and file, with what prompts, is a configuration (8.13), not a setting.
+
+**Date format.** Every date the app shows or asks for uses the owner's format, never the
+browser's locale. The format is a string of `yyyy` or `yy`, `MM` or `M`, `dd` or `d` (one of
+each, letters in any case) with anything but letters and digits between them, kept as written;
+a one-digit `M` or `d` needs a separator beside it so a typed date can be read back. A combo
+box: typed freely, or picked from a menu of common formats (`yyyy.MM.dd`, `yyyy-MM-dd`,
+`dd.MM.yyyy`, `d.M.yyyy`, `dd/MM/yyyy`, `MM/dd/yyyy`), each shown with today's date. Today's
+date in the typed format is previewed below; Save stays disabled while the format is invalid,
+and the backend refuses one too (`services/date_format.py`). Date fields are text inputs in that
+format (a day or month may be typed without its leading zero; tidied on blur) with a button that
+opens the browser's own calendar. Timestamps show the date in that format and a 24-hour time.
+Month names (a month on its own, chart axes) stay names: a month is not a date.
 
 **AI endpoints.** A list of every configured endpoint — name, URL, a `Key saved` badge, and a
 badge per configuration using it — with `Edit` and `Remove` on each and `Add endpoint` below. Not a

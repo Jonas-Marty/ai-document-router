@@ -1,12 +1,14 @@
 import { Check, Info, Lock, PenLine, RotateCcw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { useFormContext } from "react-hook-form";
+import { Controller, useFormContext } from "react-hook-form";
 import { FolderPickerBody } from "@/components/folders/FolderPickerBody";
+import { DateInput } from "@/components/shared/DateInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsDesktop } from "@/hooks/useBreakpoint";
+import { useDateFormat } from "@/hooks/useDateFormat";
 import type { useFolderContext } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useSettings } from "@/hooks/useSettings";
@@ -17,7 +19,7 @@ import {
   REQUIRED_FIELDS,
   trimStemOnBlur,
 } from "@/lib/naming";
-import { absoluteTime, relativeTime } from "@/lib/relativeTime";
+import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 import type { Document } from "@/services/api/types";
 import { ConfidenceBadge, isLowConfidence } from "./ConfidenceBadge";
@@ -157,12 +159,13 @@ export function ReviewForm({
   producedBy,
 }: ReviewFormProps) {
   const {
-    register,
+    control,
     watch,
     setValue,
     formState: { errors },
   } = useFormContext<ReviewFormValues>();
   const isDesktop = useIsDesktop();
+  const format = useDateFormat();
   const changeFolderRef = useRef<HTMLButtonElement>(null);
   const pickerRef = useRef<HTMLElement>(null);
   const wasPickerOpen = useRef(folderPickerOpen);
@@ -210,7 +213,7 @@ export function ReviewForm({
             age rather than the scan's. */}
         <span className="shrink-0 text-xs text-muted-foreground">
           Scanned{" "}
-          <time dateTime={document.scanned_at} title={absoluteTime(document.scanned_at)}>
+          <time dateTime={document.scanned_at} title={format.dateTime(document.scanned_at)}>
             {relativeTime(document.scanned_at)}
           </time>
         </span>
@@ -248,11 +251,19 @@ export function ReviewForm({
 
       <div className="space-y-1.5">
         <Label htmlFor="review-document-date">Document date</Label>
-        <Input
-          id="review-document-date"
-          type="date"
-          aria-invalid={!!errors.documentDate}
-          {...register("documentDate")}
+        <Controller
+          control={control}
+          name="documentDate"
+          render={({ field }) => (
+            <DateInput
+              id="review-document-date"
+              ref={field.ref}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              aria-invalid={!!errors.documentDate}
+            />
+          )}
         />
         {errors.documentDate ? (
           <p className="text-sm text-destructive">{errors.documentDate.message}</p>

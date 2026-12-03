@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { AiEndpointsSection } from "@/components/settings/AiEndpointsSection";
 import { AnalysisSection } from "@/components/settings/AnalysisSection";
+import { DisplaySection } from "@/components/settings/DisplaySection";
 import { FoldersSection } from "@/components/settings/FoldersSection";
 import { NamingSection } from "@/components/settings/NamingSection";
 import { NextcloudSection } from "@/components/settings/NextcloudSection";
@@ -11,7 +12,14 @@ import { useSetNavigationGuard } from "@/hooks/useNavigationGuard";
 import { useSettings } from "@/hooks/useSettings";
 import { ApiError } from "@/services/api/errors";
 
-type SectionName = "nextcloud" | "folders" | "naming" | "endpoints" | "analysis" | "ocr";
+type SectionName =
+  | "nextcloud"
+  | "folders"
+  | "naming"
+  | "endpoints"
+  | "analysis"
+  | "ocr"
+  | "display";
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -22,6 +30,7 @@ export default function SettingsPage() {
     endpoints: false,
     analysis: false,
     ocr: false,
+    display: false,
   });
 
   const anyDirty = Object.values(dirtySections).some(Boolean);
@@ -52,6 +61,11 @@ export default function SettingsPage() {
     [],
   );
 
+  const onDisplayDirtyChange = useCallback(
+    (dirty: boolean) => setDirtySections((prev) => ({ ...prev, display: dirty })),
+    [],
+  );
+
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <h1 className="text-lg font-semibold">Settings</h1>
@@ -73,6 +87,7 @@ export default function SettingsPage() {
           <AiEndpointsSection onDirtyChange={onEndpointsDirtyChange} />
           <AnalysisSection settings={settings.data} onDirtyChange={onAnalysisDirtyChange} />
           <OcrSection settings={settings.data} onDirtyChange={onOcrDirtyChange} />
+          <DisplaySection settings={settings.data} onDirtyChange={onDisplayDirtyChange} />
         </>
       ) : null}
     </div>

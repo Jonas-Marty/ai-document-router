@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 from app.config import settings as config
 from app.models import AppSettings, AuditAction, Document, DocumentStatus
 from app.schemas import NextcloudRead, NextcloudWrite, SettingsRead, SettingsUpdate
-from app.services import audit, crypto, urls, webdav
+from app.services import audit, crypto, date_format, urls, webdav
 from app.services.audit import Actor
 from app.services.errors import AppError, ValidationError
 from app.services.paths import is_within, normalize_path
@@ -23,6 +23,7 @@ _LABELS = {
     "store_ocr_text": "searchable copies",
     "proposal_batch_size": "batch size",
     "auto_analyse": "automatic analysis",
+    "date_format": "date format",
 }
 MIN_BATCH_SIZE = 1
 MAX_BATCH_SIZE = 50
@@ -177,6 +178,7 @@ def to_read_schema(settings: AppSettings) -> SettingsRead:
         store_ocr_text=settings.store_ocr_text,
         proposal_batch_size=settings.proposal_batch_size,
         auto_analyse=settings.auto_analyse,
+        date_format=settings.date_format,
     )
 
 
@@ -198,6 +200,7 @@ def update_settings(
         "store_ocr_text": payload.store_ocr_text,
         "proposal_batch_size": _validate_batch_size(payload.proposal_batch_size),
         "auto_analyse": payload.auto_analyse,
+        "date_format": _validate_date_format(payload.date_format),
     }
     changed = {
         field: {"from": getattr(settings, field), "to": value}
@@ -225,6 +228,14 @@ def update_settings(
     session.refresh(settings)
     logger.info("Settings saved; changed: %s", ", ".join(changed) or "nothing")
     return settings
+
+
+def _validate_date_format(value: str) -> str:
+    pattern = value.strip()
+    error = date_format.validate(pattern)
+    if error:
+        raise ValidationError(error)
+    return pattern
 
 
 def _validate_allowed_roots(roots: list[str]) -> list[str]:

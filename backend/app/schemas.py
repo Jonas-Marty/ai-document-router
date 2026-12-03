@@ -319,6 +319,7 @@ class SettingsRead(BaseModel):
     store_ocr_text: bool
     proposal_batch_size: int
     auto_analyse: bool
+    date_format: str
 
 
 class SettingsUpdate(BaseModel):
@@ -330,6 +331,7 @@ class SettingsUpdate(BaseModel):
     store_ocr_text: bool = True
     proposal_batch_size: int = 10
     auto_analyse: bool = True
+    date_format: str = "yyyy-MM-dd"
 
 
 class NextcloudRead(BaseModel):

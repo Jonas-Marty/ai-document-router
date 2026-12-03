@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_DATE_FORMAT, isIsoDate } from "@/lib/dateFormat";
 import {
   assembleName,
   DEFAULT_TEMPLATE,
@@ -20,10 +21,15 @@ import type { AIProposal, ApproveRequest, KnownSender } from "@/services/api/typ
 // Approve enabled on an invalid form until the user tries it and fails. Confirmed against a
 // real browser: with the default mode, typing a forbidden character showed no error at all
 // until submit.
-export function makeReviewFormSchema(template: readonly TemplateField[] = DEFAULT_TEMPLATE) {
+export function makeReviewFormSchema(
+  template: readonly TemplateField[] = DEFAULT_TEMPLATE,
+  dateFormat: string = DEFAULT_DATE_FORMAT,
+) {
   return z
     .object({
-      documentDate: z.string(), // "" means null; ReviewForm converts on submit.
+      // "YYYY-MM-DD"; "" means null. While what was typed does not read as a date in the
+      // owner's format, the text itself (DateInput), which is never a valid date.
+      documentDate: z.string(),
       sender: z.string(),
       account: z.string(),
       title: z.string(),
@@ -38,6 +44,14 @@ export function makeReviewFormSchema(template: readonly TemplateField[] = DEFAUL
       rememberAccount: z.boolean(),
     })
     .superRefine((values, ctx) => {
+      // A hand-written name does not use the date, but it is still saved with the document.
+      if (values.documentDate && !isValidDateInput(values.documentDate)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["documentDate"],
+          message: `Enter the date as ${dateFormat}.`,
+        });
+      }
       if (values.handWritten) {
         const error = validateStem(values.name);
         if (error) ctx.addIssue({ code: "custom", path: ["name"], message: error });
@@ -145,9 +159,6 @@ export function approveRequestFor(
 }
 
 // YYYY-MM-DD, matching what the backend accepts (AIProposal.document_date / SPEC 4.2).
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 export function isValidDateInput(value: string): boolean {
-  if (value === "") return true;
-  return DATE_RE.test(value);
+  return value === "" || isIsoDate(value);
 }

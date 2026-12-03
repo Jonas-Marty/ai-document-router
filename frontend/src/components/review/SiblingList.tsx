@@ -1,5 +1,6 @@
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useDateFormat } from "@/hooks/useDateFormat";
 import type { useFolderContext } from "@/hooks/useFolders";
 import { ApiError } from "@/services/api/errors";
 
@@ -10,11 +11,6 @@ function formatSize(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleDateString();
-}
-
 /** SPEC 8.3.6: "Files already in this folder" -- the reason the app exists. Purely
  * presentational; the debounced fetch (SPEC 8.3: "re-fetches with a 300ms debounce whenever
  * the target folder changes") lives with the caller so the same query result can also drive
@@ -23,6 +19,7 @@ function formatDate(iso: string | null): string {
  * could disagree with each other. */
 export function SiblingList({ query }: { query: ReturnType<typeof useFolderContext> }) {
   const { data, isLoading, isError, error, refetch } = query;
+  const format = useDateFormat();
 
   if (isLoading) {
     return (
@@ -69,7 +66,7 @@ export function SiblingList({ query }: { query: ReturnType<typeof useFolderConte
         >
           <span className="min-w-0 truncate">{file.filename}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {formatDate(file.created_at)} · {formatSize(file.size_bytes)}
+            {file.created_at ? format.dayOf(file.created_at) : ""} · {formatSize(file.size_bytes)}
           </span>
         </li>
       ))}

@@ -109,6 +109,7 @@ const SETTINGS: Settings = {
   store_ocr_text: true,
   proposal_batch_size: 10,
   auto_analyse: true,
+  date_format: "yyyy-MM-dd",
 };
 
 const FOLDER_CONTEXT: FolderContext = {

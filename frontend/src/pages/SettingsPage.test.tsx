@@ -48,6 +48,7 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     store_ocr_text: true,
     proposal_batch_size: 10,
     auto_analyse: true,
+    date_format: "yyyy-MM-dd",
     ...overrides,
   };
 }

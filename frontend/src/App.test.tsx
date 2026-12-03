@@ -72,6 +72,7 @@ function mockApi(health: () => Response, auth: unknown = SIGNED_IN, authStatus =
           analysing: 0,
           former_folders: [],
           auto_analyse: true,
+          date_format: "yyyy-MM-dd",
         }),
       );
     }

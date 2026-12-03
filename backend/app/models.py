@@ -251,6 +251,11 @@ class AppSettings(SQLModel, table=True):
     # Off: new documents wait in To analyse until someone asks for them (SPEC 6.2), so a
     # backlog dropped into the watch folder does not run up a bill on its own.
     auto_analyse: bool = Field(default=True, sa_column_kwargs={"server_default": "1"})
+    # How the app shows and reads dates, e.g. "dd.MM.yyyy" (SPEC 8.7). The browser's locale is
+    # ignored on purpose: one owner, one format, everywhere. Validated by services/date_format.
+    date_format: str = Field(
+        default="yyyy-MM-dd", sa_column_kwargs={"server_default": "yyyy-MM-dd"}
+    )
     # Archive knowledge (SPEC 6.3c): the order of the name's fields, and the owner's rules for
     # naming and filing that every configuration is given.
     name_template: list[str] = Field(

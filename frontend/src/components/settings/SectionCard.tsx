@@ -13,12 +13,15 @@ export function SectionCard({
   isDirty,
   isSaving,
   onDiscard,
+  canSave = true,
 }: {
   title: string;
   children: ReactNode;
   isDirty: boolean;
   isSaving: boolean;
   onDiscard: () => void;
+  /** False while the section holds something the backend would refuse. */
+  canSave?: boolean;
 }) {
   return (
     <Card>
@@ -30,7 +33,7 @@ export function SectionCard({
         <Button type="button" variant="outline" disabled={!isDirty || isSaving} onClick={onDiscard}>
           Discard changes
         </Button>
-        <Button type="submit" disabled={!isDirty || isSaving}>
+        <Button type="submit" disabled={!isDirty || isSaving || !canSave}>
           {isSaving && <Loader2 className="animate-spin" />}
           Save
         </Button>

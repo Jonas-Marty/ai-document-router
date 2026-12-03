@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -44,7 +45,12 @@ const DOCUMENT: Document = {
 
 function renderBlock(document: Document) {
   const handlers = { onReanalyse: vi.fn(), onReanalyseWith: vi.fn() };
-  render(<ProducedBy document={document} isReanalysing={false} {...handlers} />);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ProducedBy document={document} isReanalysing={false} {...handlers} />
+    </QueryClientProvider>,
+  );
   return { block: screen.getByRole("region", { name: "Produced by" }), ...handlers };
 }
 

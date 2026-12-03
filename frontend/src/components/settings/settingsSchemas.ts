@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateDateFormat } from "@/lib/dateFormat";
 import { normalizeFolderPath } from "@/lib/naming";
 import { CURRENCIES } from "@/services/api/types";
 
@@ -237,3 +238,13 @@ export const nextcloudFormSchema = z.object({
 });
 
 export type NextcloudFormValues = z.infer<typeof nextcloudFormSchema>;
+
+// Mirrors services/date_format.py; the backend's check is the one that counts (rule 6).
+export const displayFormSchema = z.object({
+  date_format: z.string().superRefine((value, ctx) => {
+    const error = validateDateFormat(value.trim());
+    if (error) ctx.addIssue({ code: "custom", message: error });
+  }),
+});
+
+export type DisplayFormValues = z.infer<typeof displayFormSchema>;

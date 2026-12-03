@@ -32,6 +32,7 @@ def test_get_settings_returns_seeded_defaults(client: TestClient) -> None:
         "store_ocr_text": True,
         "proposal_batch_size": 10,
         "auto_analyse": True,
+        "date_format": "yyyy-MM-dd",
     }
 
 
@@ -56,6 +57,25 @@ def test_put_settings_switches_automatic_analysis_off(client: TestClient) -> Non
     assert response.status_code == 200
     assert response.json()["auto_analyse"] is False
     assert client.get("/api/v1/inbox").json()["auto_analyse"] is False
+
+
+def test_put_settings_saves_a_date_format(client: TestClient) -> None:
+    response = client.put("/api/v1/settings", json={**VALID_PAYLOAD, "date_format": " dd.MM.yyyy "})
+
+    assert response.status_code == 200
+    assert response.json()["date_format"] == "dd.MM.yyyy"
+    assert client.get("/api/v1/settings").json()["date_format"] == "dd.MM.yyyy"
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["", "yyyy.MM", "yyyy.MM.dd.dd", "yyyy.MM.dd hh", "yyyyMd", "dMyyyy", "1yyyy.MM.dd", "x" * 33],
+)
+def test_put_settings_rejects_an_unusable_date_format(client: TestClient, pattern: str) -> None:
+    response = client.put("/api/v1/settings", json={**VALID_PAYLOAD, "date_format": pattern})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
 
 
 def test_put_settings_rejects_empty_allowed_roots(client: TestClient) -> None:

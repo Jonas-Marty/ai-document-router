@@ -18,8 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useDateFormat } from "@/hooks/useDateFormat";
 import { useCancelLabRun, useDeleteLabRun, useLabRun, useSetLabVerdict } from "@/hooks/useLab";
-import { absoluteTime } from "@/lib/relativeTime";
 import { ApiError } from "@/services/api/errors";
 import type { LabField, LabResult } from "@/services/api/types";
 
@@ -30,6 +30,7 @@ function failed(fallback: string) {
 /** SPEC 8.13a: one run -- its progress, the scores per configuration, and every document with
  * each configuration's answer and verdicts. */
 export default function LabRunPage() {
+  const { dateTime } = useDateFormat();
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const run = useLabRun(id);
@@ -68,7 +69,7 @@ export default function LabRunPage() {
             <div className="min-w-0">
               <h2 className="text-base font-semibold break-words">{data.test_set_name}</h2>
               <p className="text-sm break-words text-muted-foreground">
-                {configurationNames(data)} · {absoluteTime(data.created_at)}
+                {configurationNames(data)} · {dateTime(data.created_at)}
               </p>
             </div>
             {data.status === "running" ? (

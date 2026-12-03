@@ -249,7 +249,8 @@ export interface Settings {
   filename_pattern_hint: string | null;
   store_ocr_text: boolean; // file a searchable copy of a scan instead of the original
   proposal_batch_size: number; // documents read, then filed, per poll tick; 1-50
-  auto_analyse: boolean; // off: only documents someone asked for are analysed (SPEC 6.2)
+  auto_analyse: boolean;
+  date_format: string; // how every date is shown and typed, e.g. "dd.MM.yyyy" (8.7) // off: only documents someone asked for are analysed (SPEC 6.2)
 }
 
 export type SettingsUpdate = Settings;

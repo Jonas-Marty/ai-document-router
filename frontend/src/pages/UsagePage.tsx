@@ -1,14 +1,15 @@
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
+import { DateInput } from "@/components/shared/DateInput";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { useIsDesktop } from "@/hooks/useBreakpoint";
+import { useDateFormat } from "@/hooks/useDateFormat";
 import {
   buckets,
   bucketUnit,
@@ -23,6 +24,7 @@ import {
   type UsageGroup,
   type UsageTotals,
 } from "@/lib/aiUsage";
+import { isIsoDate } from "@/lib/dateFormat";
 import { formatCosts } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
@@ -39,13 +41,17 @@ const SERIES = [
 const fmt = (n: number) => Math.round(n).toLocaleString("en");
 const seconds = (ms: number | null) => (ms === null ? "–" : `${(ms / 1000).toFixed(1)} s`);
 
-function fmtDay(day: string, options: Intl.DateTimeFormatOptions): string {
+// Month names rather than the owner's date format: a month is not a date (SPEC 8.7).
+function fmtMonth(day: string, options: Intl.DateTimeFormatOptions): string {
   return new Date(`${day}T00:00:00`).toLocaleDateString("en", options);
 }
+
+const monthOf = (day: string) => fmtMonth(day, { month: "long", year: "numeric" });
 
 /** How many tokens each connection, model and feature used over a period: totals, a chart
  * and a breakdown. Reached from Activity; the account's own usage only. */
 export default function UsagePage() {
+  const format = useDateFormat();
   const [periodKind, setPeriodKind] = useState<PeriodKind>("month");
   const [custom, setCustom] = useState(() => ({
     from: periodFor("year").from,
@@ -83,11 +89,8 @@ export default function UsagePage() {
     ] ?? "var(--chart-1)";
   const rangeLabel =
     periodKind === "month" || periodKind === "last"
-      ? fmtDay(period.from, { month: "long", year: "numeric" })
-      : `${fmtDay(period.from, { day: "numeric", month: "short", year: "numeric" })} – ${fmtDay(
-          period.to,
-          { day: "numeric", month: "short", year: "numeric" },
-        )}`;
+      ? monthOf(period.from)
+      : `${format.date(period.from)} – ${format.date(period.to)}`;
 
   function toggle(set: Set<string>, key: string): Set<string> {
     const next = new Set(set);
@@ -126,22 +129,20 @@ export default function UsagePage() {
           <Label htmlFor="usage-from" className="text-muted-foreground">
             From
           </Label>
-          <Input
+          <DateInput
             id="usage-from"
-            type="date"
-            className="h-9 w-auto"
+            className="w-44"
             value={custom.from}
-            onChange={(e) => e.target.value && setCustom((c) => ({ ...c, from: e.target.value }))}
+            onChange={(value) => isIsoDate(value) && setCustom((c) => ({ ...c, from: value }))}
           />
           <Label htmlFor="usage-to" className="text-muted-foreground">
             to
           </Label>
-          <Input
+          <DateInput
             id="usage-to"
-            type="date"
-            className="h-9 w-auto"
+            className="w-44"
             value={custom.to}
-            onChange={(e) => e.target.value && setCustom((c) => ({ ...c, to: e.target.value }))}
+            onChange={(value) => isIsoDate(value) && setCustom((c) => ({ ...c, to: value }))}
           />
         </div>
       )}
@@ -357,6 +358,7 @@ function UsageChart({
   labelOf: (key: string) => string;
 }) {
   const isDesktop = useIsDesktop();
+  const format = useDateFormat();
   const bars = buckets(rows, period, groupBy);
   const shown = order.filter((key) => !hidden.has(key));
   const max = Math.max(
@@ -379,7 +381,7 @@ function UsageChart({
   const tick = (v: number) =>
     v >= 1000 ? `${(Math.round(v / 100) / 10).toLocaleString("en")}k` : String(v);
   const label = (key: string) =>
-    unit === "day" ? String(Number(key.slice(8))) : fmtDay(`${key}-01`, { month: "short" });
+    unit === "day" ? String(Number(key.slice(8))) : fmtMonth(`${key}-01`, { month: "short" });
   const lines: number[] = [];
   for (let v = 0; v <= top + step / 2; v += step) lines.push(v);
 
@@ -426,7 +428,7 @@ function UsageChart({
                   rx={1.5}
                   style={{ fill: colorOf(key) }}
                 >
-                  <title>{`${unit === "day" ? fmtDay(bar.key, { day: "numeric", month: "short" }) : label(bar.key)} · ${labelOf(key)}: ${fmt(v)} tokens`}</title>
+                  <title>{`${unit === "day" ? format.date(bar.key) : label(bar.key)} · ${labelOf(key)}: ${fmt(v)} tokens`}</title>
                 </rect>
               );
             })}

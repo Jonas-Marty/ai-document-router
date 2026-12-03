@@ -2,6 +2,7 @@
  * it is compared with, the month's forecast and the chart's buckets. */
 import type { CostKind, DayCost } from "@/services/api/types";
 import { nextDay } from "./aiUsage";
+import { formatIsoDate } from "./dateFormat";
 
 export type CostPeriodKind = "month" | "last" | "last30" | "year";
 
@@ -124,10 +125,9 @@ export function costBuckets(days: DayCost[], period: CostPeriod): CostBucket[] {
   });
 }
 
-export function bucketLabel(key: string): string {
+/** A day in the owner's date format; a month by name, since a month is not a date. */
+export function bucketLabel(key: string, dateFormat: string): string {
   const [y = 0, m = 1, d] = key.split("-").map(Number);
-  const date = new Date(y, m - 1, d ?? 1);
-  return d === undefined
-    ? date.toLocaleDateString("en", { month: "short", year: "numeric" })
-    : date.toLocaleDateString("en", { day: "numeric", month: "short" });
+  if (d !== undefined) return formatIsoDate(key, dateFormat);
+  return new Date(y, m - 1, 1).toLocaleDateString("en", { month: "short", year: "numeric" });
 }

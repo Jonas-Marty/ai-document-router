@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/table";
 import { useAiCostAnalyses } from "@/hooks/useAiCosts";
 import { useIsDesktop } from "@/hooks/useBreakpoint";
+import { useDateFormat } from "@/hooks/useDateFormat";
 import type { CostPeriod } from "@/lib/aiCosts";
-import { absoluteTime, relativeTime } from "@/lib/relativeTime";
+import { relativeTime } from "@/lib/relativeTime";
 import { formatCost, formatTokens } from "@/lib/tokens";
 import { ApiError } from "@/services/api/errors";
 import type { AnalysisCost } from "@/services/api/types";
@@ -67,6 +68,7 @@ function total(item: AnalysisCost): string {
 
 /** SPEC 8.11: each analysis of the period, as it was billed, newest first. */
 export function RecentAnalyses({ period }: { period: CostPeriod }) {
+  const { dateTime } = useDateFormat();
   const analyses = useAiCostAnalyses(period.from, period.to);
   const isDesktop = useIsDesktop();
   const items = analyses.data?.pages.flatMap((page) => page.items) ?? [];
@@ -107,7 +109,7 @@ export function RecentAnalyses({ period }: { period: CostPeriod }) {
                 <TableRow key={item.run_id} className="align-top">
                   <TableCell
                     className="truncate text-muted-foreground"
-                    title={absoluteTime(item.occurred_at)}
+                    title={dateTime(item.occurred_at)}
                   >
                     {relativeTime(item.occurred_at)}
                   </TableCell>
@@ -149,7 +151,7 @@ export function RecentAnalyses({ period }: { period: CostPeriod }) {
                 <span className="font-semibold tabular-nums">{total(item)}</span>
               </div>
               <p className="text-xs text-muted-foreground">
-                <time dateTime={item.occurred_at} title={absoluteTime(item.occurred_at)}>
+                <time dateTime={item.occurred_at} title={dateTime(item.occurred_at)}>
                   {relativeTime(item.occurred_at)}
                 </time>
                 {item.configuration_name && ` · ${item.configuration_name}`}

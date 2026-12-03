@@ -1334,3 +1334,11 @@ meaningful. One line of "why" each; not a full ADR log.
 - **The in-page folder picker takes a click as the choice** (SPEC 8.5), with Done instead of
   Cancel / Select: nothing covers the form, so there is nothing to cancel back to, and the
   sibling list below follows the folder as it changes.
+- **Date format default is `yyyy-MM-dd`** (SPEC 8.7): unambiguous whatever the reader's
+  country. Times next to a date are always 24-hour; the request was about dates and a 12-hour
+  clock would bring the locale back in through the side door.
+- **Date fields are text inputs with a calendar button**, not native date inputs (SPEC 8.7): a
+  native date input always displays the browser's locale and cannot be told otherwise. The
+  button opens the browser's picker with `showPicker()`, so a calendar is still one tap away.
+- **No date library for the format** (SPEC 8.7): six tokens and literal separators are a page
+  of code, and CLAUDE.md asks before any new runtime dependency.

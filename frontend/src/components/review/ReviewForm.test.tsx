@@ -8,7 +8,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useFolderContext } from "@/hooks/useFolders";
 import type { Document, FolderContext, Settings } from "@/services/api/types";
 import { ReviewForm } from "./ReviewForm";
-import { formValuesFor, type ReviewFormValues, reviewFormSchema } from "./reviewFormSchema";
+import {
+  formValuesFor,
+  makeReviewFormSchema,
+  type ReviewFormValues,
+  reviewFormSchema,
+} from "./reviewFormSchema";
 
 vi.mock("@/services/api/client", () => ({
   apiClient: {
@@ -58,6 +63,21 @@ const baseDocument: Document = {
   analysed_at: null,
 };
 
+const fieldDocument: Document = {
+  ...baseDocument,
+  proposal: baseDocument.proposal && {
+    ...baseDocument.proposal,
+    suggested_name: "2026.05.18 Swisscom Rechnung",
+    fields: {
+      sender: "Swisscom",
+      account: null,
+      title: "Rechnung",
+      period: null,
+      number: null,
+    },
+  },
+};
+
 const emptySettings: Settings = {
   allowed_root_folders: ["/Documents"],
   trash_folder_path: "/Trash",
@@ -67,6 +87,7 @@ const emptySettings: Settings = {
   store_ocr_text: true,
   proposal_batch_size: 10,
   auto_analyse: true,
+  date_format: "yyyy-MM-dd",
 };
 
 function folderContextOf(overrides: Partial<FolderContext> = {}): FolderContext {
@@ -80,10 +101,16 @@ function folderContextOf(overrides: Partial<FolderContext> = {}): FolderContext 
   };
 }
 
-function Harness({ document }: { document: Document }) {
+function Harness({
+  document,
+  schema = reviewFormSchema,
+}: {
+  document: Document;
+  schema?: typeof reviewFormSchema;
+}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const methods = useForm<ReviewFormValues>({
-    resolver: zodResolver(reviewFormSchema),
+    resolver: zodResolver(schema),
     mode: "onChange",
     defaultValues: formValuesFor(document.proposal),
   });
@@ -247,21 +274,6 @@ describe("ReviewForm", () => {
   });
 
   describe("name fields (SPEC 7.1a)", () => {
-    const fieldDocument: Document = {
-      ...baseDocument,
-      proposal: baseDocument.proposal && {
-        ...baseDocument.proposal,
-        suggested_name: "2026.05.18 Swisscom Rechnung",
-        fields: {
-          sender: "Swisscom",
-          account: null,
-          title: "Rechnung",
-          period: null,
-          number: null,
-        },
-      },
-    };
-
     it("prefills each field and shows the assembled name as it is typed", async () => {
       vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
       vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
@@ -374,7 +386,12 @@ describe("ReviewForm", () => {
       const name = screen.getByLabelText("File name");
       await waitFor(() => expect(name).toHaveValue("Swisscom Rechnung 2026.05.18"));
       const labels = screen.getAllByRole("textbox").map((input) => input.id);
-      expect(labels).toEqual(["review-name", "review-sender", "review-title"]);
+      expect(labels).toEqual([
+        "review-name",
+        "review-document-date",
+        "review-sender",
+        "review-title",
+      ]);
     });
   });
 
@@ -441,6 +458,57 @@ describe("ReviewForm", () => {
       "/Documents/Health",
     );
     expect(screen.getByRole("button", { name: "Target folder" })).toHaveFocus();
+  });
+
+  describe("document date in the owner's format (SPEC 8.7)", () => {
+    const swiss = { ...emptySettings, date_format: "dd.MM.yyyy" };
+    const schema = makeReviewFormSchema(undefined, "dd.MM.yyyy");
+
+    it("shows the proposal's date in the owner's format, not the browser's", async () => {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(swiss);
+      render(<Harness document={fieldDocument} schema={schema} />);
+
+      const field = screen.getByLabelText("Document date");
+      await waitFor(() => expect(field).toHaveValue("18.05.2026"));
+      expect(field).toHaveAttribute("placeholder", "dd.MM.yyyy");
+    });
+
+    it("reads a date typed in that format into the name", async () => {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(swiss);
+      vi.mocked(apiClient.getKnowledge).mockResolvedValue({
+        name_template: ["date", "sender", "account", "title", "period", "number"],
+        filing_rules: null,
+      });
+      const user = userEvent.setup();
+      render(<Harness document={fieldDocument} schema={schema} />);
+      const field = screen.getByLabelText("Document date");
+      await waitFor(() => expect(field).toHaveValue("18.05.2026"));
+
+      await user.clear(field);
+      await user.type(field, "1.6.2026");
+      expect(field).toHaveValue("1.6.2026");
+      await user.tab();
+
+      expect(field).toHaveValue("01.06.2026");
+      expect(screen.getByLabelText("File name")).toHaveValue("2026.06.01 Swisscom Rechnung");
+    });
+
+    it("says how to write a date it cannot read", async () => {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(swiss);
+      const user = userEvent.setup();
+      render(<Harness document={fieldDocument} schema={schema} />);
+      const field = screen.getByLabelText("Document date");
+      await waitFor(() => expect(field).toHaveValue("18.05.2026"));
+
+      await user.clear(field);
+      await user.type(field, "31.06.2026");
+
+      expect(await screen.findByText("Enter the date as dd.MM.yyyy.")).toBeInTheDocument();
+      expect(field).toHaveAttribute("aria-invalid", "true");
+    });
   });
 
   it("shows a blocking error for a forbidden character as the user types (mode: onChange)", async () => {

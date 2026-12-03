@@ -1,3 +1,4 @@
+import { useDateFormat } from "@/hooks/useDateFormat";
 import { bucketLabel, COST_KINDS, type CostBucket } from "@/lib/aiCosts";
 import { formatCost } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ export function CostChart({
   buckets: CostBucket[];
   currency: string | null;
 }) {
+  const { pattern } = useDateFormat();
   const top = Math.max(...buckets.map((bucket) => bucket.total), 0);
   const first = buckets[0];
   const middle = buckets[Math.floor(buckets.length / 2)];
@@ -44,7 +46,7 @@ export function CostChart({
           <div
             key={bucket.key}
             className="flex h-full min-w-0 flex-1 flex-col-reverse"
-            title={`${bucketLabel(bucket.key)} · ${formatCost(bucket.total, currency)}`}
+            title={`${bucketLabel(bucket.key, pattern)} · ${formatCost(bucket.total, currency)}`}
           >
             {COST_KINDS.map(({ kind }) =>
               bucket.values[kind] > 0 && top > 0 ? (
@@ -60,9 +62,9 @@ export function CostChart({
       </div>
       {first && last && (
         <div aria-hidden="true" className="flex justify-between text-[11px] text-muted-foreground">
-          <span>{bucketLabel(first.key)}</span>
-          {middle && buckets.length > 2 && <span>{bucketLabel(middle.key)}</span>}
-          <span>{bucketLabel(last.key)}</span>
+          <span>{bucketLabel(first.key, pattern)}</span>
+          {middle && buckets.length > 2 && <span>{bucketLabel(middle.key, pattern)}</span>}
+          <span>{bucketLabel(last.key, pattern)}</span>
         </div>
       )}
     </figure>

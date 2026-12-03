@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsDesktop, useIsWide } from "@/hooks/useBreakpoint";
+import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   useApproveDocument,
@@ -192,7 +193,8 @@ function DocumentReview({
 
   const template = useKnowledge().data?.name_template;
   const knownSenders = useKnownSenders().data;
-  const schema = useMemo(() => makeReviewFormSchema(template), [template]);
+  const dateFormat = useDateFormat().pattern;
+  const schema = useMemo(() => makeReviewFormSchema(template, dateFormat), [template, dateFormat]);
   // useForm keeps the resolver it was first given; the template arrives after the first
   // render, so the resolver reads the current schema through a ref.
   const schemaRef = useRef(schema);

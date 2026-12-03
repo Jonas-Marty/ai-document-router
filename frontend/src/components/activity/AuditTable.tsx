@@ -6,7 +6,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { absoluteTime, relativeTime } from "@/lib/relativeTime";
+import { useDateFormat } from "@/hooks/useDateFormat";
+import { relativeTime } from "@/lib/relativeTime";
 import type { AuditEvent } from "@/services/api/types";
 import { AuditDetails, eventTokens } from "./AuditDetails";
 
@@ -14,6 +15,7 @@ import { AuditDetails, eventTokens } from "./AuditDetails";
  * email would otherwise push the columns around. The event column wraps instead of
  * truncating, since the summary sentence is the thing being read. */
 export function AuditTable({ items }: { items: AuditEvent[] }) {
+  const { dateTime } = useDateFormat();
   return (
     <Table className="table-fixed">
       <TableHeader>
@@ -29,7 +31,7 @@ export function AuditTable({ items }: { items: AuditEvent[] }) {
           <TableRow key={event.id} className="align-top">
             <TableCell
               className="truncate text-muted-foreground"
-              title={absoluteTime(event.occurred_at)}
+              title={dateTime(event.occurred_at)}
             >
               {relativeTime(event.occurred_at)}
             </TableCell>

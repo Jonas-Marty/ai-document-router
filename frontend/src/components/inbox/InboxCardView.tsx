@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { absoluteTime, relativeTime } from "@/lib/relativeTime";
+import { useDateFormat } from "@/hooks/useDateFormat";
+import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/client";
 import type { CheckFlag, InboxCard, InboxGroup } from "@/services/api/types";
@@ -86,6 +87,7 @@ export function InboxCardView({
   onSelectedChange?: (selected: boolean) => void;
   onRevert?: () => void;
 }) {
+  const { dateTime } = useDateFormat();
   const open = group === "analyse" || group === "ready";
   const title = card.name ?? card.original_filename;
   const titleId = `card-title-${card.id}`;
@@ -159,7 +161,7 @@ export function InboxCardView({
         )}
         <p className="text-xs text-muted-foreground">
           {card.configuration_name && <span>{card.configuration_name} · </span>}
-          <time dateTime={card.scanned_at} title={absoluteTime(card.scanned_at)}>
+          <time dateTime={card.scanned_at} title={dateTime(card.scanned_at)}>
             {relativeTime(card.scanned_at)}
           </time>
         </p>
