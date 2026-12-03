@@ -211,6 +211,33 @@ describe("InboxPage", () => {
     await waitFor(() => expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h1"));
   });
 
+  it("opens Done sorted by when each was approved, and shows that time", async () => {
+    vi.mocked(apiClient.getInbox).mockResolvedValue(
+      page([
+        card("f1", {
+          history_entry_id: "h1",
+          revertible: true,
+          processed_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+        }),
+      ]),
+    );
+    const user = userEvent.setup();
+    renderPage("/?tab=done");
+
+    const grid = await screen.findByRole("list", { name: "Done" });
+    expect(lastQuery()?.sort).toBe("filed");
+    expect(within(grid).getByText("Approved 2 hours ago")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Sort" }));
+    expect(await screen.findByRole("option", { name: "Newest approved" })).toBeVisible();
+  });
+
+  it("does not offer the filed sort where nothing has been filed", async () => {
+    renderPage("/");
+    await screen.findByRole("list", { name: "Ready for review" });
+    expect(lastQuery()?.sort).toBe("newest");
+  });
+
   it("puts a Done document back and opens it for review in one click", async () => {
     vi.mocked(apiClient.revertHistoryEntry).mockResolvedValue({
       history_entry: {

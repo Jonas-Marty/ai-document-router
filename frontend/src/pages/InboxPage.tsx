@@ -70,7 +70,9 @@ export default function InboxPage() {
   const tabParam = searchParams.get("tab");
   const group: InboxGroup = isGroup(tabParam) ? tabParam : "ready";
 
-  const filters = useFilterState();
+  const filters = useFilterState(
+    group === "done" ? "Approved" : group === "trashed" ? "Trashed" : false,
+  );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [analyseWithOpen, setAnalyseWithOpen] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);

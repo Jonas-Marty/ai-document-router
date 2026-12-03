@@ -538,7 +538,7 @@ export interface HistoryEntry {
 }
 
 export type InboxGroup = "analyse" | "ready" | "done" | "trashed";
-export type InboxSort = "newest" | "document_date" | "sender" | "needs_check";
+export type InboxSort = "newest" | "document_date" | "sender" | "needs_check" | "filed"; // filed: Done/Trashed only
 export type CheckFlag =
   | "new_sender" | "new_account" | "near_match_account"
   | "missing_sender" | "missing_title" | "missing_date"
@@ -1710,7 +1710,9 @@ dialog: configuration select (default preselected) and the estimate — document
 needed, tokens, cost or "no price", and the connections it uses with their reachability.
 Trash confirms with the count. Results come back as a toast; the selection clears.
 
-**Done and Trashed** cards show where the file went, a `Review again` button (reverts without
+**Done and Trashed** open sorted by when each was approved or trashed, newest first (sort
+`filed`, offered as "Newest approved" / "Newest trashed" only there), and their cards show that
+time instead of the upload time. Their cards show where the file went, a `Review again` button (reverts without
 asking and opens `/review/:id` on how it was filed) and a `Revert` button (confirm naming
 the file and its destination); not revertible shows it disabled with "Already reverted, or
 the file has moved."

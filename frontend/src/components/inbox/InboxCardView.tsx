@@ -92,6 +92,7 @@ export function InboxCardView({
 }) {
   const { dateTime } = useDateFormat();
   const open = group === "analyse" || group === "ready";
+  const filedAt = open ? null : card.processed_at;
   const title = card.name ?? card.original_filename;
   const titleId = `card-title-${card.id}`;
 
@@ -164,9 +165,16 @@ export function InboxCardView({
         )}
         <p className="text-xs text-muted-foreground">
           {card.configuration_name && <span>{card.configuration_name} · </span>}
-          <time dateTime={card.scanned_at} title={dateTime(card.scanned_at)}>
-            {relativeTime(card.scanned_at)}
-          </time>
+          {filedAt ? (
+            // Done and Trashed sort by this, so it is the time they show.
+            <time dateTime={filedAt} title={dateTime(filedAt)}>
+              {group === "done" ? "Approved" : "Trashed"} {relativeTime(filedAt)}
+            </time>
+          ) : (
+            <time dateTime={card.scanned_at} title={dateTime(card.scanned_at)}>
+              {relativeTime(card.scanned_at)}
+            </time>
+          )}
         </p>
         {onRevert && (
           <div className="flex flex-wrap gap-2">

@@ -70,6 +70,8 @@ class Sort(enum.StrEnum):
     document_date = "document_date"
     sender = "sender"
     needs_check = "needs_check"
+    # Done and Trashed: when it was approved or trashed, newest first (SPEC 8.6).
+    filed = "filed"
 
 
 _OPEN = (DocumentStatus.pending, DocumentStatus.skipped)
@@ -315,6 +317,11 @@ def _sorted(cards: list[Card], sort: Sort) -> list[Card]:
         return named + [card for card in newest if not card.sender]
     if sort is Sort.needs_check:
         return sorted(newest, key=lambda card: len(card.flags), reverse=True)
+    if sort is Sort.filed:
+        # Open groups have no filing date; they keep the newest upload first.
+        filed = [card for card in newest if card.processed_at]
+        filed.sort(key=lambda card: card.processed_at or datetime.min, reverse=True)
+        return filed + [card for card in newest if not card.processed_at]
     return newest
 
 

@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import type { InboxQuery, InboxSort } from "@/services/api/types";
 
 const SORTS: { value: InboxSort; label: string }[] = [
+  { value: "filed", label: "Newest filed" },
   { value: "newest", label: "Newest upload" },
   { value: "document_date", label: "Document date" },
   { value: "sender", label: "Sender" },
@@ -26,13 +27,24 @@ const ALL = "__all__";
 export type FilterQuery = Pick<InboxQuery, "q" | "sender" | "folder" | "sort">;
 
 /** The search, sender, folder and sort a list is shown with (SPEC 8.6, 8.3). Local UI state:
- * the Inbox and the review list each keep their own. */
-export function useFilterState() {
+ * the Inbox and the review list each keep their own.
+ *
+ * `filedSort` is for Done and Trashed, the groups whose documents have been approved or
+ * trashed: they open sorted by when that happened (with "Newest filed" named after the
+ * group), and only they offer that sort. Until one is picked, the group's default applies. */
+export function useFilterState(filedSort: false | "Approved" | "Trashed" = false) {
   const [search, setSearch] = useState("");
   const [sender, setSender] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
-  const [sort, setSort] = useState<InboxSort>("newest");
+  const [picked, setSort] = useState<InboxSort | null>(null);
   const q = useDebouncedValue(search.trim(), 300);
+  const sort: InboxSort =
+    picked !== null && (picked !== "filed" || filedSort) ? picked : filedSort ? "filed" : "newest";
+  const sorts = SORTS.filter((option) => option.value !== "filed" || filedSort).map((option) =>
+    option.value === "filed" && filedSort
+      ? { ...option, label: `Newest ${filedSort.toLowerCase()}` }
+      : option,
+  );
 
   const query: FilterQuery = {
     q: q || undefined,
@@ -49,6 +61,7 @@ export function useFilterState() {
     setFolder,
     sort,
     setSort,
+    sorts,
     query,
     filtered: q !== "" || sender !== null || folder !== null,
     clear() {
@@ -56,10 +69,12 @@ export function useFilterState() {
       setSender(null);
       setFolder(null);
     },
-    /** Sender and folder options belong to one group; they do not carry over. */
+    /** Sender and folder options belong to one group; they do not carry over. Nor does the
+     * sort, so each group opens on its own default. */
     clearFacets() {
       setSender(null);
       setFolder(null);
+      setSort(null);
     },
   };
 }
@@ -131,7 +146,7 @@ export function InboxFilters({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {SORTS.map((option) => (
+            {state.sorts.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>

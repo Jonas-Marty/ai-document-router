@@ -102,7 +102,8 @@ export interface RetriedResponse {
 
 /** SPEC 6.4b. The Inbox's four groups. */
 export type InboxGroup = "analyse" | "ready" | "done" | "trashed";
-export type InboxSort = "newest" | "document_date" | "sender" | "needs_check";
+// "filed": when it was approved or trashed, newest first; Done and Trashed only.
+export type InboxSort = "newest" | "document_date" | "sender" | "needs_check" | "filed";
 export type CheckFlag =
   | "new_sender"
   | "new_account"

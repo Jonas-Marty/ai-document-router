@@ -318,6 +318,27 @@ class TestSearchFilterSort:
         # new is a new sender without a date; the others have one flag each.
         assert order(inbox.Sort.needs_check) == ["new.pdf", "mid.pdf", "old.pdf"]
 
+    def test_done_sorts_by_when_it_was_approved(self, session: Session) -> None:
+        # Uploaded oldest first, approved in the opposite order.
+        for name, scanned, approved in [
+            ("first-up.pdf", datetime(2026, 1, 1), datetime(2026, 11, 3)),
+            ("second-up.pdf", datetime(2026, 2, 1), datetime(2026, 11, 1)),
+            ("third-up.pdf", datetime(2026, 3, 1), datetime(2026, 11, 2)),
+        ]:
+            target = document(session, name, scanned_at=scanned, status=DocumentStatus.moved)
+            entry = file_history(session, target, ROOT, sender="x")
+            entry.processed_at = approved
+            session.add(entry)
+        session.commit()
+
+        result = inbox.page(session, None, OWNER, group=inbox.Group.done, sort=inbox.Sort.filed)  # type: ignore[arg-type]
+
+        assert [card.original_filename for card in result.items] == [
+            "first-up.pdf",
+            "third-up.pdf",
+            "second-up.pdf",
+        ]
+
     def test_paging(self, session: Session) -> None:
         for day in range(1, 6):
             document(session, f"{day}.pdf", scanned_at=datetime(2026, 8, day))
