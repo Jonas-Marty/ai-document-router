@@ -41,6 +41,7 @@ const DOCUMENT: Document = {
   configuration_name: null,
   reading: null,
   analysed_at: null,
+  last_filed: null,
 };
 
 function renderBlock(document: Document) {

@@ -21,6 +21,7 @@ from app.models import (
     Proposal,
     ProposalStatus,
 )
+from app.services import documents as documents_service
 from app.services import router as router_service
 from app.services import searchable
 from app.services.audit import Actor
@@ -846,6 +847,85 @@ class TestRevert:
         assert reverted_document.status == DocumentStatus.pending
         assert reverted_document.webdav_path == f"{WATCH}/scan.pdf"
         assert reverted_entry.revertible is False
+
+    def test_goes_back_into_the_watch_folder_as_it_is_now(
+        self, session: Session, webdav: FakeWebDav, app_settings: AppSettings
+    ) -> None:
+        document, entry = self._approve(session, webdav, app_settings)
+        app_settings.watch_folder_path = "/New-Inbox"
+        session.add(app_settings)
+        session.commit()
+        webdav.moves.clear()
+
+        _, reverted = router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
+
+        assert webdav.moves == [(f"{ROOT}/Filed.pdf", "/New-Inbox/scan.pdf")]
+        assert reverted.webdav_path == "/New-Inbox/scan.pdf"
+
+    def test_never_overwrites_a_file_already_in_the_watch_folder(
+        self, session: Session, webdav: FakeWebDav, app_settings: AppSettings
+    ) -> None:
+        document, entry = self._approve(session, webdav, app_settings)
+        webdav.fail_move = WebDAVConflict("Something is already at that location.")
+
+        with pytest.raises(NotRevertible, match="already in"):
+            router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
+
+        session.refresh(document)
+        session.refresh(entry)
+        assert document.status == DocumentStatus.moved
+        assert entry.revertible is True
+
+    def test_the_reopened_document_remembers_how_it_was_filed(
+        self, session: Session, webdav: FakeWebDav, app_settings: AppSettings
+    ) -> None:
+        document = make_document(session)
+        add_proposal(session, document)
+        _, entry = router_service.approve(
+            session,
+            webdav,
+            app_settings,
+            document.id,  # type: ignore[arg-type]
+            final_name=None,
+            final_folder_path=f"{ROOT}/Telecom",
+            document_date=date(2026, 8, 20),
+            name_fields={"sender": "Swisscom", "title": "Rechnung August"},
+            actor=TEST_ACTOR,
+        )
+        assert documents_service.last_filed(session, document) is None
+
+        _, reverted = router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
+
+        filed = documents_service.last_filed(session, reverted)
+        assert filed is not None
+        assert filed.final_folder_path == f"{ROOT}/Telecom"
+        assert filed.final_name == "2026.08.20 Swisscom Rechnung August"
+        assert filed.name_fields is not None
+        assert filed.name_fields.title == "Rechnung August"
+
+    def test_a_newer_analysis_wins_over_how_it_was_filed(
+        self, session: Session, webdav: FakeWebDav, app_settings: AppSettings
+    ) -> None:
+        document, entry = self._approve(session, webdav, app_settings)
+        _, reverted = router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
+        proposal = session.exec(select(Proposal)).one()
+        proposal.created_at = datetime(2099, 1, 1)
+        session.add(proposal)
+        session.commit()
+
+        assert documents_service.last_filed(session, reverted) is None
+
+    def test_a_reverted_trash_has_nothing_to_reopen_on(
+        self, session: Session, webdav: FakeWebDav, app_settings: AppSettings
+    ) -> None:
+        document = make_document(session)
+        _, entry = router_service.trash(
+            session, webdav, app_settings, document.id, actor=TEST_ACTOR
+        )  # type: ignore[arg-type]
+
+        _, reverted = router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
+
+        assert documents_service.last_filed(session, reverted) is None
 
     def test_resets_skip_count_but_keeps_the_proposal(
         self, session: Session, webdav: FakeWebDav, app_settings: AppSettings

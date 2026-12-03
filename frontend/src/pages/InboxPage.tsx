@@ -1,6 +1,6 @@
 import { Loader2, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AnalyseWithDialog } from "@/components/inbox/AnalyseWithDialog";
 import { FormerFolderBanner } from "@/components/inbox/FormerFolderBanner";
@@ -75,6 +75,7 @@ export default function InboxPage() {
   const [analyseWithOpen, setAnalyseWithOpen] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
   const [revertCard, setRevertCard] = useState<InboxCard | null>(null);
+  const navigate = useNavigate();
   const inbox = useInbox({ group, ...filters.query });
   const pages = inbox.data?.pages ?? [];
   const latest = pages[pages.length - 1];
@@ -150,6 +151,17 @@ export default function InboxPage() {
       onSuccess: () => toast.success("Reverted — back in the queue"),
       onError: (error) => toast.error(errorMessage(error, "Couldn't revert this document.")),
       onSettled: () => setRevertCard(null),
+    });
+  }
+
+  /** Reverts without asking: nothing is lost, since the file only goes back into the watch
+   * folder and the form opens on how it was filed, ready to approve again. */
+  function reviewAgain(card: InboxCard) {
+    const entryId = card.history_entry_id;
+    if (!entryId) return;
+    revert.mutate(entryId, {
+      onSuccess: (response) => navigate(`/review/${response.document.id}`),
+      onError: (error) => toast.error(errorMessage(error, "Couldn't put this back for review.")),
     });
   }
 
@@ -267,6 +279,9 @@ export default function InboxPage() {
                 onSelectedChange={selectable ? (on) => toggle(card.id, on) : undefined}
                 onRevert={
                   !selectable && card.history_entry_id ? () => setRevertCard(card) : undefined
+                }
+                onReviewAgain={
+                  !selectable && card.history_entry_id ? () => reviewAgain(card) : undefined
                 }
               />
             ))}

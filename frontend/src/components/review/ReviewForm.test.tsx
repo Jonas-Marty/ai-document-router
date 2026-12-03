@@ -61,6 +61,7 @@ const baseDocument: Document = {
   configuration_name: null,
   reading: null,
   analysed_at: null,
+  last_filed: null,
 };
 
 const fieldDocument: Document = {

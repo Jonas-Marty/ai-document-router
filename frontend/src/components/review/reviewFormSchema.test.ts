@@ -91,6 +91,33 @@ describe("reviewFormSchema via zodResolver", () => {
 });
 
 describe("formValuesFor", () => {
+  it("reopens a reverted document on the fields and folder it was filed with", () => {
+    const form = formValuesFor(proposal, {
+      final_folder_path: "/Documents/Telecom",
+      final_name: "2026.05.18 Swisscom Rechnung Mai",
+      name_fields: {
+        sender: "Swisscom",
+        account: null,
+        title: "Rechnung Mai",
+        period: null,
+        number: null,
+      },
+    });
+    expect(form.folderPath).toBe("/Documents/Telecom");
+    expect(form.title).toBe("Rechnung Mai");
+    expect(form.handWritten).toBe(false);
+  });
+
+  it("reopens a document filed under a hand-written name hand-written", () => {
+    const form = formValuesFor(proposal, {
+      final_folder_path: "/Documents/Telecom",
+      final_name: "Swisscom Mai",
+      name_fields: null,
+    });
+    expect(form.handWritten).toBe(true);
+    expect(form.name).toBe("Swisscom Mai");
+  });
+
   it("opens a field proposal on its fields", () => {
     const form = formValuesFor(proposal);
     expect(form.handWritten).toBe(false);

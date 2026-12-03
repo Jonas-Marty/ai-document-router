@@ -23,6 +23,7 @@ from app.models import (
     Proposal,
 )
 from app.services import audit, knowledge, metrics, naming, searchable
+from app.services import settings as settings_service
 from app.services.audit import Actor
 from app.services.documents import get_document, proposal_fields
 from app.services.errors import (
@@ -307,7 +308,12 @@ def revert(
         raise NotRevertible("That document has already been reverted.")
 
     current = normalize_path(f"{entry.final_folder_path}/{entry.final_filename}")
-    destination = normalize_path(f"{entry.source_folder_path}/{entry.original_filename}")
+    # Back into the watch folder as it is now, under the original name, where it waits for a
+    # new decision. Where it came from is only the fallback: the watch folder may have moved
+    # since, and a file left in a former one drops out of the queue's way (SPEC 6.4c).
+    app_settings = settings_service.get_settings(session, user_id)
+    folder = app_settings.watch_folder_path or entry.source_folder_path
+    destination = normalize_path(f"{folder}/{entry.original_filename}")
 
     if not webdav.exists(current):
         # SPEC 6.4: flip revertible off so the UI stops offering an action that cannot work.
@@ -330,7 +336,13 @@ def revert(
             f"Another document is already tracked at {destination}, so this can't be put back."
         )
 
-    webdav.move(current, destination)
+    try:
+        webdav.move(current, destination)
+    except WebDAVConflict as exc:
+        raise NotRevertible(
+            f"A file named {entry.original_filename} is already in {folder}, so this can't be "
+            "put back. Move or rename that one first."
+        ) from exc
 
     document.webdav_path = destination
     document.status = DocumentStatus.pending

@@ -9,8 +9,9 @@ function App() {
   return (
     <NavigationGuardProvider>
       <TooltipProvider>
-        {/* Outside RequireAuth: the sign-in screen raises toasts too. */}
-        <Toaster />
+        {/* Outside RequireAuth: the sign-in screen raises toasts too. At the top: at the
+            bottom they covered the review's Approve button, now for the 10 s an Undo shows. */}
+        <Toaster position="top-center" />
         <RequireAuth>
           <AppShell>
             <AppRoutes />

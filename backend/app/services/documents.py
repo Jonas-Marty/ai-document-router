@@ -1,21 +1,30 @@
 """Reading documents and asking for a fresh analysis."""
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models import (
     AiConfiguration,
     AuditAction,
     Document,
     DocumentStatus,
+    HistoryAction,
+    HistoryEntry,
     OcrStatus,
     Proposal,
     ProposalStatus,
     Reading,
 )
-from app.schemas import AIProposalRead, DocumentRead, DocumentReadingRead, NameFieldsBody
+from app.schemas import (
+    AIProposalRead,
+    DocumentRead,
+    DocumentReadingRead,
+    LastFiledRead,
+    NameFieldsBody,
+)
 from app.services import ai, audit, configurations, naming, progress, searchable
 from app.services.audit import Actor
 from app.services.errors import NotFoundError
+from app.services.extraction import extension_of
 
 QUEUED_STATUSES = (DocumentStatus.pending, DocumentStatus.skipped)
 
@@ -78,6 +87,32 @@ def read_proposal(session: Session, document_id: str) -> AIProposalRead | None:
     )
 
 
+def last_filed(session: Session, document: Document) -> LastFiledRead | None:
+    """How an open document was filed before it was reverted, while that is still the newest
+    thing known about it: a fresh analysis afterwards wins (SPEC 6.4)."""
+    if document.status not in (DocumentStatus.pending, DocumentStatus.skipped):
+        return None
+    entry = session.exec(
+        select(HistoryEntry)
+        .where(HistoryEntry.document_id == document.id)
+        .order_by(col(HistoryEntry.processed_at).desc())
+    ).first()
+    if entry is None or entry.action is not HistoryAction.moved:
+        return None
+    proposal = session.exec(select(Proposal).where(Proposal.document_id == document.id)).first()
+    if proposal is not None and proposal.created_at > entry.processed_at:
+        return None
+    stem = entry.final_filename
+    extension = extension_of(document.original_filename)
+    if extension and stem.endswith(extension):
+        stem = stem[: -len(extension)]
+    return LastFiledRead(
+        final_folder_path=entry.final_folder_path,
+        final_name=stem,
+        name_fields=_fields_body(entry.name_fields),  # type: ignore[arg-type]
+    )
+
+
 def to_read_schema(session: Session, document: Document) -> DocumentRead:
     reading = session.get(Reading, document.reading_id) if document.reading_id else None
     picked = (
@@ -91,6 +126,7 @@ def to_read_schema(session: Session, document: Document) -> DocumentRead:
         progress.stage_of(document.id),
         reading=DocumentReadingRead(label=reading.label, text=reading.text) if reading else None,
         configuration_name=picked.name if picked and picked.user_id == document.user_id else None,
+        last_filed=last_filed(session, document),
     )
 
 

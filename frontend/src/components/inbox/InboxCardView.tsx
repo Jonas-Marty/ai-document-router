@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, FileText, Loader2, Undo2 } from "lucide-react";
+import { AlertTriangle, Clock, FileText, Loader2, PenLine, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -80,12 +80,15 @@ export function InboxCardView({
   selected,
   onSelectedChange,
   onRevert,
+  onReviewAgain,
 }: {
   card: InboxCard;
   group: InboxGroup;
   selected: boolean;
   onSelectedChange?: (selected: boolean) => void;
   onRevert?: () => void;
+  /** Done and Trashed: revert, then open it for review on how it was filed (SPEC 8.6). */
+  onReviewAgain?: () => void;
 }) {
   const { dateTime } = useDateFormat();
   const open = group === "analyse" || group === "ready";
@@ -166,17 +169,31 @@ export function InboxCardView({
           </time>
         </p>
         {onRevert && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!card.revertible}
-            title={card.revertible ? undefined : "Already reverted, or the file has moved."}
-            onClick={onRevert}
-          >
-            <Undo2 aria-hidden="true" />
-            Revert
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {onReviewAgain && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={!card.revertible}
+                title={card.revertible ? undefined : "Already reverted, or the file has moved."}
+                onClick={onReviewAgain}
+              >
+                <PenLine aria-hidden="true" />
+                Review again
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!card.revertible}
+              title={card.revertible ? undefined : "Already reverted, or the file has moved."}
+              onClick={onRevert}
+            >
+              <Undo2 aria-hidden="true" />
+              Revert
+            </Button>
+          </div>
         )}
       </div>
     </li>

@@ -479,6 +479,9 @@ export interface Document {
   configuration_name: string | null;// a configuration picked for this document; null = default
   reading: DocumentReading | null;
   analysed_at: string | null;       // when the latest analysis finished, successfully or not
+  last_filed: { final_folder_path: string; final_name: string; name_fields: NameFields | null } | null;
+  // how it was filed before a revert, while that is newer than the proposal; the review form
+  // opens on it (folder, and fields or hand-written name) instead of on the proposal
 }
 
 export interface StageUsage {
@@ -1280,8 +1283,10 @@ measured on.
 **Trash** — same flow, target is `trash_folder_path`, `action=trashed`. On name collision in
 trash, suffix with a timestamp rather than failing. Files are never deleted.
 
-**Revert** — `MOVE` the file from `{final_folder_path}/{final_filename}` back to
-`source_folder_path/{original_filename}`, set the document back to `status=pending`,
+**Revert** — `MOVE` the file from `{final_folder_path}/{final_filename}` back into the
+**current** watch folder as `{original_filename}` (`source_folder_path` only when no watch folder
+is set), where it waits for a new decision; never over a file already there (409
+`not_revertible`, nothing changed). Set the document back to `status=pending`,
 `skip_count=0`, keep its existing proposal, and set `history_entry.revertible=false`. If the
 file is no longer where the history says it is, return 409 `not_revertible` and flip
 `revertible` to false so the UI stops offering it.
@@ -1705,7 +1710,8 @@ dialog: configuration select (default preselected) and the estimate — document
 needed, tokens, cost or "no price", and the connections it uses with their reachability.
 Trash confirms with the count. Results come back as a toast; the selection clears.
 
-**Done and Trashed** cards show where the file went and a `Revert` button (confirm naming
+**Done and Trashed** cards show where the file went, a `Review again` button (reverts without
+asking and opens `/review/:id` on how it was filed) and a `Revert` button (confirm naming
 the file and its destination); not revertible shows it disabled with "Already reverted, or
 the file has moved."
 
@@ -1772,6 +1778,8 @@ fetch. An endpoint that answers but lists nothing is not an error.
   any document, so one from To analyse opened from the Inbox shows here too, outside the
   list, while it waits.
 - Prefetch the next row's document and content in the background.
+- Approve and Trash → the success toast offers `Undo` for 10 s, as does `⌘/Ctrl+Z` outside a
+  text field. Undo is revert (6.4), then the document opens again on how it was filed.
 - Approve → on success: toast naming the destination, the row leaves the list, and the next
   row becomes current — the one below, else the one above. On failure: stay put, keep the
   user's edits, show an inline error above the actions plus a toast. **Never advance on
@@ -1802,7 +1810,7 @@ fetch. An endpoint that answers but lists nothing is not an error.
 
 ### 8.9 Keyboard shortcuts (desktop only)
 
-`⌘/Ctrl+Enter` approve · `L` later · `F` folder picker · `N` focus the first name field (the name itself when hand-written) · `←`/`→` page.
+`⌘/Ctrl+Enter` approve · `⌘/Ctrl+Z` undo the last approve or trash while its toast shows · `L` later · `F` folder picker · `N` focus the first name field (the name itself when hand-written) · `←`/`→` page.
 Ignored while an input is focused, except the ⌘ combo. `?` opens a cheat sheet.
 
 ### 8.10 Required states

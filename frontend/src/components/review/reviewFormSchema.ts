@@ -9,7 +9,7 @@ import {
   validateField,
   validateStem,
 } from "@/lib/naming";
-import type { AIProposal, ApproveRequest, KnownSender } from "@/services/api/types";
+import type { AIProposal, ApproveRequest, KnownSender, LastFiled } from "@/services/api/types";
 
 // SPEC 8.3's field order 2-4b: the name (typed, or assembled from the fields), document date,
 // the name's fields, target folder path. The extension is a fixed chip, never editable (7.1).
@@ -94,9 +94,15 @@ export function effectiveName(
 }
 
 /** The form as a proposal fills it. A proposal from before name fields existed opens
- * hand-written, with its whole name; no proposal opens on empty fields. */
-export function formValuesFor(proposal: AIProposal | null): ReviewFormValues {
-  const fields = proposal?.fields ?? null;
+ * hand-written, with its whole name; no proposal opens on empty fields. A document put back
+ * for review opens on how it was filed instead -- the folder, and the fields or the
+ * hand-written name -- so changing one word does not mean redoing the rest. The date is the
+ * proposal's either way: approve already wrote the filed date onto it. */
+export function formValuesFor(
+  proposal: AIProposal | null,
+  lastFiled: LastFiled | null = null,
+): ReviewFormValues {
+  const fields = lastFiled ? lastFiled.name_fields : (proposal?.fields ?? null);
   return {
     documentDate: proposal?.document_date ?? "",
     sender: fields?.sender ?? "",
@@ -104,9 +110,9 @@ export function formValuesFor(proposal: AIProposal | null): ReviewFormValues {
     title: fields?.title ?? "",
     period: fields?.period ?? "",
     number: fields?.number ?? "",
-    handWritten: proposal !== null && fields === null,
-    name: proposal?.suggested_name ?? "",
-    folderPath: proposal?.target_folder_path ?? "",
+    handWritten: lastFiled ? fields === null : proposal !== null && fields === null,
+    name: lastFiled?.final_name ?? proposal?.suggested_name ?? "",
+    folderPath: lastFiled?.final_folder_path ?? proposal?.target_folder_path ?? "",
     rememberSender: false,
     rememberAccount: false,
   };

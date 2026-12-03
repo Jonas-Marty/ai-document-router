@@ -25,11 +25,12 @@ vi.mock("@/services/api/client", () => ({
     approveDocument: vi.fn(),
     skipDocument: vi.fn(),
     trashDocument: vi.fn(),
+    revertHistoryEntry: vi.fn(),
     regenerateDocument: vi.fn(),
     listConfigurations: vi.fn(),
   },
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
 
 import { toast } from "sonner";
 import { apiClient } from "@/services/api/client";
@@ -96,6 +97,7 @@ function doc(id: string, suggestedName: string, overrides: Partial<Document> = {
     configuration_name: null,
     reading: null,
     analysed_at: null,
+    last_filed: null,
     ...overrides,
   };
 }
@@ -267,7 +269,60 @@ describe("ReviewPage", () => {
 
     await waitFor(() => expect(location()).toHaveTextContent("/review/3"));
     expect(await screen.findByDisplayValue("2026.04.16 Helvetia Police")).toBeInTheDocument();
-    expect(toast.success).toHaveBeenCalledWith("Moved to /Documents/Finance");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Moved to /Documents/Finance",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+    );
+  });
+
+  it("puts a filed document back and reopens it on how it was filed when Undo is pressed", async () => {
+    renderReview([SWISSCOM, SAC, HELVETIA], { path: "/review/2" });
+    vi.mocked(apiClient.approveDocument).mockResolvedValue(routed(SAC));
+    const reopened: Document = {
+      ...SAC,
+      last_filed: {
+        final_folder_path: "/Documents/Spenden",
+        final_name: "2026.05.19 SAC Spende",
+        name_fields: null,
+      },
+    };
+    vi.mocked(apiClient.revertHistoryEntry).mockResolvedValue({
+      document: reopened,
+      history_entry: { ...routed(SAC).history_entry, revertible: false },
+    });
+    const user = userEvent.setup();
+    await screen.findByDisplayValue("2026.05.19 SAC Spendenbescheinigung");
+    await user.click(screen.getByRole("button", { name: /approve & move/i }));
+    await waitFor(() => expect(location()).toHaveTextContent("/review/3"));
+
+    const options = vi.mocked(toast.success).mock.calls[0]?.[1] as unknown as {
+      action: { onClick: () => void };
+    };
+    options.action.onClick();
+
+    await waitFor(() => expect(location()).toHaveTextContent("/review/2"));
+    expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h2");
+    expect(await screen.findByDisplayValue("2026.05.19 SAC Spende")).toBeInTheDocument();
+    expect(screen.getByText("/Documents/Spenden")).toBeInTheDocument();
+  });
+
+  it("undoes the last approve with Ctrl+Z outside a text field", async () => {
+    renderReview([SWISSCOM, SAC, HELVETIA], { path: "/review/2" });
+    vi.mocked(apiClient.approveDocument).mockResolvedValue(routed(SAC));
+    vi.mocked(apiClient.revertHistoryEntry).mockResolvedValue({
+      document: SAC,
+      history_entry: { ...routed(SAC).history_entry, revertible: false },
+    });
+    const user = userEvent.setup();
+    await screen.findByDisplayValue("2026.05.19 SAC Spendenbescheinigung");
+    await user.click(screen.getByRole("button", { name: /approve & move/i }));
+    await waitFor(() => expect(location()).toHaveTextContent("/review/3"));
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard("{Control>}z{/Control}");
+
+    await waitFor(() => expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h2"));
+    await waitFor(() => expect(location()).toHaveTextContent("/review/2"));
   });
 
   it("stays on the document with the edits kept when an approve fails", async () => {

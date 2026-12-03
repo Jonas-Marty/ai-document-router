@@ -71,12 +71,17 @@ export function useDismissFormerFolder() {
   });
 }
 
-/** SPEC 6.4b: puts a filed or trashed document back in the queue. */
+/** SPEC 6.4b: puts a filed or trashed document back in the queue. The document's own cache
+ * entry is replaced too, so opening it for review right away does not show it as filed. */
 export function useRevertHistoryEntry() {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateDocuments();
   return useMutation({
     mutationFn: (id: string) => apiClient.revertHistoryEntry(id),
-    onSuccess: invalidate,
+    onSuccess: (response) => {
+      queryClient.setQueryData(queryKeys.document(response.document.id), response.document);
+      return invalidate();
+    },
   });
 }
 

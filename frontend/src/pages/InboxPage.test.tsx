@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   Configuration,
@@ -209,6 +209,41 @@ describe("InboxPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Revert" }));
 
     await waitFor(() => expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h1"));
+  });
+
+  it("puts a Done document back and opens it for review in one click", async () => {
+    vi.mocked(apiClient.revertHistoryEntry).mockResolvedValue({
+      history_entry: {
+        id: "h1",
+        document_id: "f1",
+        original_filename: "scan_f1.pdf",
+        final_filename: "x.pdf",
+        final_folder_path: "/Finance",
+        action: "moved",
+        was_overridden: false,
+        processed_at: "2026-05-18T10:00:00Z",
+        revertible: false,
+      },
+      document: { id: "f1" } as never,
+    });
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=done"]}>
+          <Routes>
+            <Route path="/" element={<InboxPage />} />
+            <Route path="/review/:id" element={<p>review page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const grid = await screen.findByRole("list", { name: "Done" });
+    await user.click(within(grid).getByRole("button", { name: "Review again" }));
+
+    expect(await screen.findByText("review page")).toBeInTheDocument();
+    expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h1");
   });
 
   it("trashes the selection after confirming and reports each failure", async () => {

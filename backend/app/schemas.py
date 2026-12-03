@@ -102,6 +102,9 @@ class DocumentRead(BaseModel):
     reading: "DocumentReadingRead | None" = None
     # When the latest analysis finished, successfully or not.
     analysed_at: datetime | None = None
+    # How it was filed before it was put back for review (SPEC 6.4), so the form reopens on
+    # that rather than on the AI's proposal. None unless that filing is newer than the proposal.
+    last_filed: "LastFiledRead | None" = None
 
     @field_serializer("scanned_at")
     def _serialize_scanned_at(self, value: datetime) -> str:
@@ -124,8 +127,10 @@ class DocumentRead(BaseModel):
         *,
         reading: "DocumentReadingRead | None" = None,
         configuration_name: str | None = None,
+        last_filed: "LastFiledRead | None" = None,
     ) -> "DocumentRead":
         return cls(
+            last_filed=last_filed,
             analysis_stage=analysis_stage,
             id=document.id,
             original_filename=document.original_filename,
@@ -151,6 +156,14 @@ class DocumentRead(BaseModel):
                 else None
             ),
         )
+
+
+class LastFiledRead(BaseModel):
+    final_folder_path: str
+    # The name without its extension, as the form's name field holds it.
+    final_name: str
+    # The fields it was built from; None for a hand-written name.
+    name_fields: "NameFieldsBody | None"
 
 
 class DocumentReadingRead(BaseModel):

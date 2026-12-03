@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 
 const SHORTCUTS: [string, string][] = [
   ["⌘/Ctrl + Enter", "Approve & move"],
+  ["⌘/Ctrl + Z", "Undo the last approve or trash, while its notice shows"],
   ["L", "Later"],
   ["F", "Open folder picker"],
   ["N", "Focus file name"],

@@ -40,8 +40,9 @@ import { useFolderContext } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useReviewList } from "@/hooks/useReviewList";
 import { useReviewShortcuts } from "@/hooks/useReviewShortcuts";
+import { useUndoFiling } from "@/hooks/useUndoFiling";
 import { ApiError } from "@/services/api/errors";
-import type { Document } from "@/services/api/types";
+import type { Document, RoutedResponse } from "@/services/api/types";
 
 function isOpen(document: Document): boolean {
   return document.status === "pending" || document.status === "skipped";
@@ -54,6 +55,7 @@ export default function ReviewPage() {
   const isWide = useIsWide();
   const [listOpen, setListOpen] = useState(false);
   const { list, document, currentId } = review;
+  const { offerUndo } = useUndoFiling();
 
   // SPEC 8.8: a reload or a shared link lands on the same document, so the URL names the
   // current one as soon as there is one.
@@ -111,7 +113,14 @@ export default function ReviewPage() {
       </div>
     );
   } else if (document.data) {
-    body = <DocumentReview key={document.data.id} document={document.data} review={review} />;
+    body = (
+      <DocumentReview
+        key={document.data.id}
+        document={document.data}
+        review={review}
+        onFiled={offerUndo}
+      />
+    );
   }
 
   return (
@@ -181,9 +190,12 @@ function ReviewSkeleton() {
 function DocumentReview({
   document,
   review,
+  onFiled,
 }: {
   document: Document;
   review: ReturnType<typeof useReviewList>;
+  /** Offers Undo for what was just filed (useUndoFiling). */
+  onFiled: (response: RoutedResponse, message: string) => void;
 }) {
   const isDesktop = useIsDesktop();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -205,14 +217,14 @@ function DocumentReview({
     // ActionBar disables Approve on formState.isValid with no separate submit step -- see
     // reviewFormSchema.ts for why this must be "onChange".
     mode: "onChange",
-    defaultValues: formValuesFor(document.proposal),
+    defaultValues: formValuesFor(document.proposal, document.last_filed),
   });
 
   // Regenerate can turn a "failed" proposal into a "ready" one for the *same* document (same
   // key), so the reset also has to watch proposal_status, not just re-run on mount.
   // biome-ignore lint/correctness/useExhaustiveDependencies: methods.reset is stable (RHF)
   useEffect(() => {
-    methods.reset(formValuesFor(document.proposal));
+    methods.reset(formValuesFor(document.proposal, document.last_filed));
   }, [document.proposal_status]);
 
   const values = methods.watch();
@@ -244,7 +256,7 @@ function DocumentReview({
       },
       {
         onSuccess: (response) => {
-          toast.success(`Moved to ${response.history_entry.final_folder_path}`);
+          onFiled(response, `Moved to ${response.history_entry.final_folder_path}`);
           moveOn();
         },
         onError: (error) => {
@@ -271,8 +283,8 @@ function DocumentReview({
   function handleTrash() {
     const moveOn = moveOnFrom(document.id);
     trashMutation.mutate(document.id, {
-      onSuccess: () => {
-        toast.success("Moved to trash");
+      onSuccess: (response) => {
+        onFiled(response, "Moved to trash");
         moveOn();
       },
       onError: (error) => {

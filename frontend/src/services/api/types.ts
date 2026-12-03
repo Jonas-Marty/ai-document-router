@@ -59,6 +59,15 @@ export interface Document {
   configuration_name: string | null;
   reading: DocumentReading | null; // what the latest analysis filed from
   analysed_at: string | null; // when the latest analysis finished, successfully or not
+  // How it was filed before it was put back for review; the form reopens on this rather
+  // than on the proposal. null unless that filing is newer than the proposal (6.4).
+  last_filed: LastFiled | null;
+}
+
+export interface LastFiled {
+  final_folder_path: string;
+  final_name: string; // without the extension
+  name_fields: NameFields | null; // null: it was filed under a hand-written name
 }
 
 export interface DocumentReading {
