@@ -7,12 +7,13 @@ from app.models import (
     AuditAction,
     Document,
     DocumentStatus,
+    OcrStatus,
     Proposal,
     ProposalStatus,
     Reading,
 )
 from app.schemas import AIProposalRead, DocumentRead, DocumentReadingRead, NameFieldsBody
-from app.services import ai, audit, configurations, naming, progress
+from app.services import ai, audit, configurations, naming, progress, searchable
 from app.services.audit import Actor
 from app.services.errors import NotFoundError
 
@@ -26,6 +27,18 @@ def get_document(session: Session, user_id: str, document_id: str) -> Document:
     if document is None or document.user_id != user_id:
         raise NotFoundError("That document no longer exists.")
     return document
+
+
+def searchable_copy(document: Document) -> bytes | None:
+    """The OCR'd copy waiting to be filed in place of a scan, if there is one.
+
+    The review preview shows this rather than the original so a scan that came in without
+    a text layer is selectable there too. It is the same page images with invisible text
+    added (searchable.py), so nothing the reviewer sees differs from what gets filed.
+    """
+    if document.ocr_status is not OcrStatus.ready:
+        return None
+    return searchable.load(document.content_hash)
 
 
 def proposal_fields(proposal: Proposal) -> dict[str, str | None] | None:

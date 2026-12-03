@@ -9,6 +9,7 @@ import { documentContentUrl } from "@/hooks/useDocument";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
 import "./pdfWorker";
+import "react-pdf/dist/Page/TextLayer.css";
 
 export interface DocumentViewerProps {
   documentId: string;
@@ -110,7 +111,10 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
     if (touchStartX === null) return;
     const endX = e.changedTouches[0]?.clientX ?? touchStartX;
     const delta = endX - touchStartX;
-    if (Math.abs(delta) > SWIPE_THRESHOLD_PX) {
+    // Dragging a selection handle across the text layer is a horizontal swipe too; turning
+    // the page under it would throw the selection away.
+    const selecting = !(window.getSelection()?.isCollapsed ?? true);
+    if (!selecting && Math.abs(delta) > SWIPE_THRESHOLD_PX) {
       goToPage(delta < 0 ? page + 1 : page - 1);
     }
     setTouchStartX(null);
@@ -174,7 +178,6 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
                 pageNumber={page}
                 width={containerWidth * scale}
                 rotate={rotation}
-                renderTextLayer={false}
                 renderAnnotationLayer={false}
               />
             )}

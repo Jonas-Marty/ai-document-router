@@ -11,8 +11,8 @@ from app import db
 from app.deps import get_webdav
 from app.jobs import poller
 from app.main import app
-from app.models import Document, DocumentStatus, Proposal, ProposalStatus, User
-from app.services import progress
+from app.models import Document, DocumentStatus, OcrStatus, Proposal, ProposalStatus, User
+from app.services import progress, searchable
 from app.services.errors import NotFoundError
 from tests.conftest import signed_in_user_id
 
@@ -222,6 +222,41 @@ class TestContent:
 
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "not_found"
+
+    def test_serves_the_ocr_copy_once_it_is_ready(
+        self, client: TestClient, webdav_override: FakeWebDav
+    ) -> None:
+        """A scan without a text layer gets one from OCR before it is filed; the preview
+        should already show that copy, or its text can't be selected during review."""
+        with Session(db.engine) as session:
+            document = make_document("scan.pdf")
+            document.content_hash = "ab" * 32
+            document.ocr_status = OcrStatus.ready
+            session.add(document)
+            session.commit()
+            document_id = document.id
+        searchable.store("ab" * 32, b"%PDF-1.7 with text layer")
+
+        response = client.get(f"/api/v1/documents/{document_id}/content")
+
+        assert response.status_code == 200
+        assert response.content == b"%PDF-1.7 with text layer"
+        assert response.headers["content-type"].startswith("application/pdf")
+
+    def test_falls_back_to_the_original_when_the_copy_is_gone(
+        self, client: TestClient, webdav_override: FakeWebDav
+    ) -> None:
+        with Session(db.engine) as session:
+            document = make_document("pruned.pdf")
+            document.content_hash = "cd" * 32
+            document.ocr_status = OcrStatus.ready
+            session.add(document)
+            session.commit()
+            document_id = document.id
+
+        response = client.get(f"/api/v1/documents/{document_id}/content")
+
+        assert response.content == b"%PDF-1.7 bytes"
 
 
 class TestRegenerate:

@@ -1,7 +1,34 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DesktopDocumentPane } from "./DesktopDocumentPane";
 import { DocumentViewer } from "./DocumentViewer";
+
+// pdf.js can't render in jsdom, so Page stands in as a marker that records whether it was
+// asked for a text layer. react-pdf renders one unless renderTextLayer is false.
+vi.mock("react-pdf", () => ({
+  pdfjs: { GlobalWorkerOptions: {} },
+  Document: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Page: ({ pageNumber, renderTextLayer }: { pageNumber: number; renderTextLayer?: boolean }) => (
+    <div
+      data-testid="pdf-page"
+      data-page={pageNumber}
+      data-text-layer={String(renderTextLayer !== false)}
+    />
+  ),
+}));
+
+// The no-op ResizeObserver in setup reports no width, and the viewers only render pages once
+// they know how wide to draw them.
+vi.mock("@/hooks/useElementWidth", () => ({
+  useElementWidth: () => ({ ref: { current: null }, width: 600 }),
+}));
+
+afterEach(() => {
+  window.getSelection()?.removeAllRanges();
+  vi.unstubAllGlobals();
+});
 
 const props = {
   documentId: "doc-1",
@@ -37,5 +64,64 @@ describe("DocumentViewer", () => {
     expect(await screen.findByAltText("scan.jpg")).toBeInTheDocument();
     // Paging and zoom/rotate controls are PDF-only.
     expect(screen.queryByRole("button", { name: /zoom in/i })).not.toBeInTheDocument();
+  });
+
+  it("renders the full-screen page with a selectable text layer", async () => {
+    const user = userEvent.setup();
+    render(<DocumentViewer {...props} />);
+
+    await user.click(screen.getByRole("button", { name: /invoice\.pdf/i }));
+    await screen.findByRole("button", { name: /close viewer/i });
+    const pages = screen.getAllByTestId("pdf-page");
+    const fullPage = pages.find((p) => p.closest("[role=dialog]") !== null);
+    expect(fullPage).toHaveAttribute("data-text-layer", "true");
+  });
+
+  it("doesn't turn the page on a horizontal drag while text is selected", async () => {
+    const user = userEvent.setup();
+    render(<DocumentViewer {...props} />);
+    await user.click(screen.getByRole("button", { name: /invoice\.pdf/i }));
+    const dialog = await screen.findByRole("dialog");
+    const surface = dialog.querySelector("[data-testid=pdf-page]")?.parentElement?.parentElement;
+    if (!surface) throw new Error("page surface not found");
+
+    window.getSelection()?.selectAllChildren(screen.getByText(/page 1 of 2/i));
+    fireEvent.touchStart(surface, {
+      touches: [{ clientX: 300 }],
+      changedTouches: [{ clientX: 300 }],
+    });
+    fireEvent.touchEnd(surface, {
+      touches: [{ clientX: 100 }],
+      changedTouches: [{ clientX: 100 }],
+    });
+    expect(screen.getByText(/page 1 of 2/i)).toBeInTheDocument();
+
+    window.getSelection()?.removeAllRanges();
+    fireEvent.touchStart(surface, {
+      touches: [{ clientX: 300 }],
+      changedTouches: [{ clientX: 300 }],
+    });
+    fireEvent.touchEnd(surface, {
+      touches: [{ clientX: 100 }],
+      changedTouches: [{ clientX: 100 }],
+    });
+    expect(screen.getByText(/page 2 of 2/i)).toBeInTheDocument();
+  });
+});
+
+describe("DesktopDocumentPane", () => {
+  it("renders every page with a selectable text layer", () => {
+    // The pane watches which page is in view; jsdom has no IntersectionObserver.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    render(<DesktopDocumentPane {...props} />);
+    const pages = screen.getAllByTestId("pdf-page");
+    expect(pages).toHaveLength(2);
+    for (const page of pages) expect(page).toHaveAttribute("data-text-layer", "true");
   });
 });

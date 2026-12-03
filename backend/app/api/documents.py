@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from urllib.parse import quote
 
 from fastapi import APIRouter
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from app.deps import AppSettingsDep, CurrentUserDep, SessionDep, WebDavDep
 from app.jobs import poller
@@ -46,14 +46,21 @@ def read_document(document_id: str, session: SessionDep, user: CurrentUserDep) -
 @router.get("/documents/{document_id}/content")
 def read_document_content(
     document_id: str, session: SessionDep, user: CurrentUserDep, webdav: WebDavDep
-) -> StreamingResponse:
-    """Stream the file's bytes.
+) -> Response:
+    """Stream the file's bytes, or its OCR'd copy when one is waiting to be filed.
 
     The first chunk is resolved before the response starts. read_stream returns a lazy
     generator, so without this a missing file would raise only after the 200 headers were
     already on the wire -- the browser would see a truncated body instead of a 404.
     """
     document = documents_service.get_document(session, user.id, document_id)
+    filename = quote(document.original_filename)
+    headers = {"Content-Disposition": f"inline; filename*=UTF-8''{filename}"}
+
+    copy = documents_service.searchable_copy(document)
+    if copy is not None:
+        return Response(copy, media_type=document.mime_type, headers=headers)
+
     chunks = webdav.read_stream(document.webdav_path)
 
     try:
@@ -66,12 +73,7 @@ def read_document_content(
             yield first
         yield from chunks
 
-    filename = quote(document.original_filename)
-    return StreamingResponse(
-        body(),
-        media_type=document.mime_type,
-        headers={"Content-Disposition": f"inline; filename*=UTF-8''{filename}"},
-    )
+    return StreamingResponse(body(), media_type=document.mime_type, headers=headers)
 
 
 @router.post("/documents/{document_id}/regenerate")

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { documentContentUrl } from "@/hooks/useDocument";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import "./pdfWorker";
+import "react-pdf/dist/Page/TextLayer.css";
 
 export interface DesktopDocumentPaneHandle {
   nextPage: () => void;
@@ -172,7 +173,6 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
                       pageNumber={i + 1}
                       width={containerWidth * scale}
                       rotate={rotation}
-                      renderTextLayer={false}
                       renderAnnotationLayer={false}
                     />
                   </div>
