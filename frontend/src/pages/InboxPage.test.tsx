@@ -181,34 +181,15 @@ describe("InboxPage", () => {
     expect(await screen.findByRole("list", { name: "Ready for review" })).toBeInTheDocument();
   });
 
-  it("reverts from the Done tab after confirming, and says what waits elsewhere", async () => {
-    vi.mocked(apiClient.revertHistoryEntry).mockResolvedValue({
-      history_entry: {
-        id: "h1",
-        document_id: "f1",
-        original_filename: "scan_f1.pdf",
-        final_filename: "x.pdf",
-        final_folder_path: "/Finance",
-        action: "moved",
-        was_overridden: false,
-        processed_at: "2026-05-18T10:00:00Z",
-        revertible: false,
-      },
-      document: {} as never,
-    });
-    const user = userEvent.setup();
+  it("offers one way back on a Done card, and says where the file was filed", async () => {
     renderPage("/?tab=done");
 
     const grid = await screen.findByRole("list", { name: "Done" });
     expect(screen.getByRole("link", { name: "2 ready for review" })).toBeInTheDocument();
     expect(within(grid).queryByRole("checkbox")).not.toBeInTheDocument();
-
-    await user.click(within(grid).getByRole("button", { name: "Revert" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("/Finance/WIR Bank/2026");
-    await user.click(within(dialog).getByRole("button", { name: "Revert" }));
-
-    await waitFor(() => expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h1"));
+    expect(within(grid).getByRole("button", { name: "Review again" })).toBeEnabled();
+    expect(within(grid).queryByRole("button", { name: "Revert" })).not.toBeInTheDocument();
+    expect(within(grid).getByText(/Filed in/)).toHaveTextContent("Filed in /Finance/WIR Bank/2026");
   });
 
   it("opens Done sorted by when each was approved, and shows that time", async () => {

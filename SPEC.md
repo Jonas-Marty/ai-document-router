@@ -1712,10 +1712,10 @@ Trash confirms with the count. Results come back as a toast; the selection clear
 
 **Done and Trashed** open sorted by when each was approved or trashed, newest first (sort
 `filed`, offered as "Newest approved" / "Newest trashed" only there), and their cards show that
-time instead of the upload time. Their cards show where the file went, a `Review again` button (reverts without
-asking and opens `/review/:id` on how it was filed) and a `Revert` button (confirm naming
-the file and its destination); not revertible shows it disabled with "Already reverted, or
-the file has moved."
+time instead of the upload time. Their cards say where the file is ("Filed in …" / "In the
+trash folder …") and offer one action, `Review again`: it reverts (6.4) without asking and opens
+`/review/:id` on how it was filed. Not revertible shows it disabled with "Already put back, or
+the file has moved since."
 
 While any To analyse document has failed, that tab offers `Retry failed` (8.8).
 

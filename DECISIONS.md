@@ -1349,7 +1349,9 @@ meaningful. One line of "why" each; not a full ADR log.
   preview never differs from what is filed.
 - **Undo and Review again are revert** (SPEC 6.4, 8.6, 8.8): no new way of moving a filed file.
   The file goes back into the watch folder under its original name until a new decision, as
-  asked. Review again skips the confirm that Revert has: nothing is lost by it.
+  asked. Review again asks for no confirmation: nothing is lost by it. It replaced the cards'
+  separate Revert button, which did the same move without opening the review; two buttons for
+  one action left the owner guessing which to use.
 - **Revert goes to the current watch folder**, not the folder recorded at ingest: a file sent
   back to a former watch folder would land outside the queue's way (6.4c).
 - **The reopened form uses the filing only while it is newer than the proposal**: re-analysing

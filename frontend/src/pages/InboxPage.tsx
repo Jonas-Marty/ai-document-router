@@ -6,7 +6,6 @@ import { AnalyseWithDialog } from "@/components/inbox/AnalyseWithDialog";
 import { FormerFolderBanner } from "@/components/inbox/FormerFolderBanner";
 import { InboxCardView } from "@/components/inbox/InboxCardView";
 import { InboxFilters, useFilterState } from "@/components/inbox/InboxFilters";
-import { RevertConfirmDialog, type RevertTarget } from "@/components/inbox/RevertConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { Button } from "@/components/ui/button";
@@ -76,7 +75,6 @@ export default function InboxPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [analyseWithOpen, setAnalyseWithOpen] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
-  const [revertCard, setRevertCard] = useState<InboxCard | null>(null);
   const navigate = useNavigate();
   const inbox = useInbox({ group, ...filters.query });
   const pages = inbox.data?.pages ?? [];
@@ -146,16 +144,6 @@ export default function InboxPage() {
     });
   }
 
-  function runRevert() {
-    const entryId = revertCard?.history_entry_id;
-    if (!entryId) return;
-    revert.mutate(entryId, {
-      onSuccess: () => toast.success("Reverted — back in the queue"),
-      onError: (error) => toast.error(errorMessage(error, "Couldn't revert this document.")),
-      onSettled: () => setRevertCard(null),
-    });
-  }
-
   /** Reverts without asking: nothing is lost, since the file only goes back into the watch
    * folder and the form opens on how it was filed, ready to approve again. */
   function reviewAgain(card: InboxCard) {
@@ -166,11 +154,6 @@ export default function InboxPage() {
       onError: (error) => toast.error(errorMessage(error, "Couldn't put this back for review.")),
     });
   }
-
-  const revertTarget: RevertTarget | null =
-    revertCard?.name && revertCard.folder
-      ? { filename: revertCard.name, folder: revertCard.folder }
-      : null;
 
   return (
     <div className={cn("mx-auto max-w-7xl space-y-4 p-4", chosen.length > 0 && "pb-24")}>
@@ -279,9 +262,6 @@ export default function InboxPage() {
                 group={group}
                 selected={selected.has(card.id)}
                 onSelectedChange={selectable ? (on) => toggle(card.id, on) : undefined}
-                onRevert={
-                  !selectable && card.history_entry_id ? () => setRevertCard(card) : undefined
-                }
                 onReviewAgain={
                   !selectable && card.history_entry_id ? () => reviewAgain(card) : undefined
                 }
@@ -394,13 +374,6 @@ export default function InboxPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <RevertConfirmDialog
-        entry={revertTarget}
-        onOpenChange={(open) => !open && setRevertCard(null)}
-        onConfirm={runRevert}
-        isPending={revert.isPending}
-      />
     </div>
   );
 }

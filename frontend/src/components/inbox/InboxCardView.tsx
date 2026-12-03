@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, FileText, Loader2, PenLine, Undo2 } from "lucide-react";
+import { AlertTriangle, Clock, FileText, Loader2, PenLine } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -79,14 +79,12 @@ export function InboxCardView({
   group,
   selected,
   onSelectedChange,
-  onRevert,
   onReviewAgain,
 }: {
   card: InboxCard;
   group: InboxGroup;
   selected: boolean;
   onSelectedChange?: (selected: boolean) => void;
-  onRevert?: () => void;
   /** Done and Trashed: revert, then open it for review on how it was filed (SPEC 8.6). */
   onReviewAgain?: () => void;
 }) {
@@ -140,9 +138,16 @@ export function InboxCardView({
         {card.name && card.name !== card.original_filename && (
           <p className="text-xs break-all text-muted-foreground">{card.original_filename}</p>
         )}
-        {card.folder && (
-          <p className="font-mono text-xs break-all text-muted-foreground">{card.folder}</p>
-        )}
+        {card.folder &&
+          (open ? (
+            <p className="font-mono text-xs break-all text-muted-foreground">{card.folder}</p>
+          ) : (
+            // Where it is now, said in words: a bare path read as a note, not a destination.
+            <p className="text-xs break-all text-muted-foreground">
+              {group === "done" ? "Filed in" : "In the trash folder"}{" "}
+              <span className="font-mono text-foreground">{card.folder}</span>
+            </p>
+          ))}
         {group === "analyse" && <AnalysisStatus card={card} />}
         {(card.later || card.flags.length > 0) && (
           <ul className="flex flex-wrap gap-1" aria-label="Needs a check">
@@ -176,32 +181,17 @@ export function InboxCardView({
             </time>
           )}
         </p>
-        {onRevert && (
-          <div className="flex flex-wrap gap-2">
-            {onReviewAgain && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={!card.revertible}
-                title={card.revertible ? undefined : "Already reverted, or the file has moved."}
-                onClick={onReviewAgain}
-              >
-                <PenLine aria-hidden="true" />
-                Review again
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!card.revertible}
-              title={card.revertible ? undefined : "Already reverted, or the file has moved."}
-              onClick={onRevert}
-            >
-              <Undo2 aria-hidden="true" />
-              Revert
-            </Button>
-          </div>
+        {onReviewAgain && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={!card.revertible}
+            title={card.revertible ? undefined : "Already put back, or the file has moved since."}
+            onClick={onReviewAgain}
+          >
+            <PenLine aria-hidden="true" />
+            Review again
+          </Button>
         )}
       </div>
     </li>
