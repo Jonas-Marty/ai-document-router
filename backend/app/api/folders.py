@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Query
 
 from app.deps import AppSettingsDep, BrowseWebDavDep, CurrentUserDep, WebDavDep
-from app.schemas import CreateFolderRequest, FolderContext, FolderNode
+from app.schemas import CreateFolderPathRequest, CreateFolderRequest, FolderContext, FolderNode
 from app.services import folders as folders_service
 
 router = APIRouter()
@@ -34,6 +34,16 @@ def create_folder(
     app_settings: AppSettingsDep,
 ) -> FolderNode:
     return folders_service.create(webdav, app_settings, payload.parent_path, payload.name)
+
+
+@router.post("/folders/path")
+def create_folder_path(
+    payload: CreateFolderPathRequest,
+    _user: CurrentUserDep,
+    webdav: WebDavDep,
+    app_settings: AppSettingsDep,
+) -> FolderNode:
+    return folders_service.create_path(webdav, app_settings, payload.path)
 
 
 @router.get("/folders/context")

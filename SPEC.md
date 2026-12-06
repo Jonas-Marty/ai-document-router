@@ -1629,8 +1629,11 @@ filename and size shown above, muted.
    name. Each has an ⓘ saying what it does (6.3c: the AI is told to use the sender's short
    name / copy the account exactly when a later document shows it; Archive knowledge can
    change it): a tooltip on hover or focus on desktop, a note opened by a tap below `lg`.
-4b. Target folder — the path with "Change", which opens the folder picker in the page in its
-   place (8.5).
+4b. Target folder — the path as a text field, to type or paste, with Browse, which opens
+   the folder picker in the page in its place (8.5). Matching subfolders are suggested while
+   typing. A folder that exists needs no remark. One that doesn't lists the folders it would
+   need, with "Create N folders", and Approve waits until they exist. One outside
+   `allowed_root_folders` says so and names them.
 5. **Produced by** — a bordered block: the configuration's name, how the document was read,
    and the connection · model that filed it, and when the latest analysis finished
    ("Analysed …" or "Failed …", date and time); then `Re-analyse` (with the document's own
@@ -1678,7 +1681,7 @@ Type-to-filter over loaded nodes. `New folder` creates under the selected node.
 
 In Review it opens in the page, under Target folder, with no overlay: the filter has focus,
 a click or tap on a folder (or a folder just created) is the target at once, and Done (or
-Escape) folds it back to the one-line Target folder, focus returning to its button. On
+Escape) folds it back to the one-line Target folder, focus returning to Browse. On
 desktop arrow keys move through the tree and Enter takes the highlighted folder and closes
 it; the review shortcuts are off while it is open. In Settings, where the roots themselves
 are chosen, it is a dialog on desktop and a full-screen sheet on mobile, with the selected
@@ -1824,7 +1827,7 @@ with only a happy path.
 |---|---|---|---|
 | Review | full skeleton | "Nothing to review" | error card + Try again |
 | Viewer | spinner over pane | — | "Couldn't load the file" + Retry |
-| Sibling files | 3 skeleton rows | "This folder is empty" / "will be created" | inline + Retry |
+| Sibling files | 3 skeleton rows | "This folder is empty" / "doesn't exist yet" | inline + Retry |
 | Folder tree | skeleton nodes | "No subfolders" | inline + Retry |
 | History | skeleton rows | "Nothing filed yet" | error card + Try again |
 | Activity | skeleton tiles and rows | "Nothing recorded yet" / "No documents were analysed in this period." | error card + Try again |

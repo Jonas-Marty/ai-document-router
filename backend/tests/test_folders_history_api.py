@@ -246,6 +246,67 @@ class TestCreateFolder:
         assert fake.mkdirs == []
 
 
+class TestCreateFolderPath:
+    def test_creates_every_missing_level(self, configured: TestClient, fake: FakeWebDav) -> None:
+        fake.existing.add(ROOT)
+
+        response = configured.post("/api/v1/folders/path", json={"path": f"{ROOT}/Sunrise/2026/"})
+
+        assert response.status_code == 200
+        assert response.json()["path"] == f"{ROOT}/Sunrise/2026"
+        assert fake.mkdirs == [f"{ROOT}/Sunrise/2026"]
+
+    def test_refuses_a_path_outside_the_allowed_roots(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        response = configured.post("/api/v1/folders/path", json={"path": "/Photos/2026"})
+
+        assert response.status_code == 403
+        assert fake.mkdirs == []
+
+    @pytest.mark.parametrize("path", [f"{ROOT}/../etc", f"{ROOT}\\x", "relative/path"])
+    def test_refuses_escapes(self, configured: TestClient, fake: FakeWebDav, path: str) -> None:
+        fake.existing.add(ROOT)
+
+        response = configured.post("/api/v1/folders/path", json={"path": path})
+
+        assert response.status_code in (403, 422)
+        assert fake.mkdirs == []
+
+    def test_refuses_a_name_the_picker_would_refuse(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        fake.existing.add(ROOT)
+
+        response = configured.post("/api/v1/folders/path", json={"path": f"{ROOT}/bad|name/x"})
+
+        assert response.status_code == 422
+        assert fake.mkdirs == []
+
+    def test_refuses_the_watch_folder(self, client: TestClient, fake: FakeWebDav) -> None:
+        with Session(db.engine) as session:
+            settings = signed_in_settings(session)
+            settings.allowed_root_folders = [ROOT]
+            settings.watch_folder_path = f"{ROOT}/Inbox"
+            session.add(settings)
+            session.commit()
+        fake.existing.update({ROOT, f"{ROOT}/Inbox"})
+
+        response = client.post("/api/v1/folders/path", json={"path": f"{ROOT}/Inbox/new"})
+
+        assert response.status_code == 422
+        assert fake.mkdirs == []
+
+    def test_refuses_a_folder_that_already_exists(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        fake.existing.update({ROOT, f"{ROOT}/2026"})
+
+        response = configured.post("/api/v1/folders/path", json={"path": f"{ROOT}/2026"})
+
+        assert response.status_code == 409
+
+
 class TestFolderContext:
     def test_returns_newest_siblings_first_capped_at_five(
         self, configured: TestClient, fake: FakeWebDav
@@ -313,6 +374,22 @@ class TestFolderContext:
         assert body["exists"] is False
         assert body["siblings"] == []
         assert body["filename_collision"] is False
+
+    def test_lists_the_folders_a_typed_path_would_need(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        fake.existing.update({ROOT, f"{ROOT}/Finance"})
+
+        sunrise = f"{ROOT}/Finance/Sunrise"
+
+        body = configured.get(f"/api/v1/folders/context?path={sunrise}/2026").json()
+
+        assert body["missing_folders"] == [sunrise, f"{sunrise}/2026"]
+
+    def test_stops_at_the_allowed_root(self, configured: TestClient, fake: FakeWebDav) -> None:
+        body = configured.get(f"/api/v1/folders/context?path={ROOT}/a").json()
+
+        assert body["missing_folders"] == [ROOT, f"{ROOT}/a"]
 
     def test_excludes_subfolders_from_the_sibling_list(
         self, configured: TestClient, fake: FakeWebDav

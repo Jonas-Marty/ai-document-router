@@ -28,6 +28,8 @@ vi.mock("@/services/api/client", () => ({
     revertHistoryEntry: vi.fn(),
     regenerateDocument: vi.fn(),
     listConfigurations: vi.fn(),
+    getFolderTree: vi.fn(),
+    createFolderPath: vi.fn(),
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
@@ -117,6 +119,7 @@ const SETTINGS: Settings = {
 const FOLDER_CONTEXT: FolderContext = {
   path: "/Documents/Finance",
   exists: true,
+  missing_folders: [],
   siblings: [],
   total_file_count: 0,
   filename_collision: false,
@@ -172,6 +175,7 @@ function renderReview(ready: Document[], { path = "/review", extra = [] as Docum
   });
   vi.mocked(apiClient.getSettings).mockResolvedValue(SETTINGS);
   vi.mocked(apiClient.getFolderContext).mockResolvedValue(FOLDER_CONTEXT);
+  vi.mocked(apiClient.getFolderTree).mockResolvedValue([]);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -275,6 +279,68 @@ describe("ReviewPage", () => {
     );
   });
 
+  it("holds Approve until a typed folder that doesn't exist is created", async () => {
+    renderReview([SWISSCOM]);
+    const missing = ["/Documents/Finance/Sunrise", "/Documents/Finance/Sunrise/2026"];
+    vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) =>
+      path === "/Documents/Finance/Sunrise/2026"
+        ? { ...FOLDER_CONTEXT, path, exists: false, missing_folders: missing }
+        : FOLDER_CONTEXT,
+    );
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("Target folder");
+
+    await user.clear(field);
+    await user.type(field, "\\Documents\\Finance\\Sunrise\\2026\\");
+
+    expect(await screen.findByText("2 folders would need to be created")).toBeInTheDocument();
+    const approve = screen.getByRole("button", { name: /approve & move/i });
+    expect(approve).toBeDisabled();
+
+    vi.mocked(apiClient.createFolderPath).mockResolvedValue({
+      path: "/Documents/Finance/Sunrise/2026",
+      name: "2026",
+      has_children: false,
+      children: null,
+      file_count: 0,
+      recent_files: [],
+    });
+    vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) => ({
+      ...FOLDER_CONTEXT,
+      path,
+    }));
+    await user.click(screen.getByRole("button", { name: "Create 2 folders" }));
+
+    expect(apiClient.createFolderPath).toHaveBeenCalledWith({
+      path: "/Documents/Finance/Sunrise/2026",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    expect(screen.queryByText(/would need to be created/)).not.toBeInTheDocument();
+  });
+
+  it("names the allowed folders when a typed folder is outside them", async () => {
+    renderReview([SWISSCOM]);
+    vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) => {
+      if (path === "/Photos/2026") {
+        throw new ApiError("outside_allowed_roots", "'/Photos/2026' is outside.", 403);
+      }
+      return FOLDER_CONTEXT;
+    });
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("Target folder");
+
+    await user.clear(field);
+    await user.type(field, "/Photos/2026");
+
+    expect(
+      await screen.findByText(
+        "This folder is outside the folders you allowed in Settings: /Documents.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve & move/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
+  });
+
   it("puts a filed document back and reopens it on how it was filed when Undo is pressed", async () => {
     renderReview([SWISSCOM, SAC, HELVETIA], { path: "/review/2" });
     vi.mocked(apiClient.approveDocument).mockResolvedValue(routed(SAC));
@@ -303,7 +369,7 @@ describe("ReviewPage", () => {
     await waitFor(() => expect(location()).toHaveTextContent("/review/2"));
     expect(apiClient.revertHistoryEntry).toHaveBeenCalledWith("h2");
     expect(await screen.findByDisplayValue("2026.05.19 SAC Spende")).toBeInTheDocument();
-    expect(screen.getByText("/Documents/Spenden")).toBeInTheDocument();
+    expect(screen.getByLabelText("Target folder")).toHaveValue("/Documents/Spenden");
   });
 
   it("undoes the last approve with Ctrl+Z outside a text field", async () => {

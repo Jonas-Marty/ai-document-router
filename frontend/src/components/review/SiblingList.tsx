@@ -32,6 +32,14 @@ export function SiblingList({ query }: { query: ReturnType<typeof useFolderConte
   }
 
   if (isError) {
+    // A typed path that can't be used says why under the field itself.
+    if (error instanceof ApiError && error.status !== null && error.status < 500) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          Choose a folder inside your allowed folders to see what's already there.
+        </p>
+      );
+    }
     return (
       <ErrorState
         message={error instanceof ApiError ? error.message : "Couldn't load this folder."}
@@ -52,7 +60,7 @@ export function SiblingList({ query }: { query: ReturnType<typeof useFolderConte
   if (data.siblings.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        {data.exists ? "This folder is empty." : "This folder will be created."}
+        {data.exists ? "This folder is empty." : "This folder doesn't exist yet."}
       </p>
     );
   }

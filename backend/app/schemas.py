@@ -756,6 +756,10 @@ class CreateFolderRequest(BaseModel):
     name: str
 
 
+class CreateFolderPathRequest(BaseModel):
+    path: str
+
+
 class SiblingFile(BaseModel):
     filename: str
     created_at: str | None
@@ -765,6 +769,8 @@ class SiblingFile(BaseModel):
 class FolderContext(BaseModel):
     path: str
     exists: bool
+    # What creating this folder would add, outermost first; empty when it exists.
+    missing_folders: list[str]
     siblings: list[SiblingFile]
     total_file_count: int
     filename_collision: bool
