@@ -55,9 +55,13 @@ export const FolderPathInput = forwardRef<HTMLInputElement, FolderPathInputProps
     const highlighted = showing ? suggestions[current] : undefined;
     const listId = `${id}-suggestions`;
     const optionId = (index: number) => `${id}-suggestion-${index}`;
+    // Counted as the matcher counts it: a path typed without its leading slash still matches.
+    const typed = value.trim().replaceAll("\\", "/");
+    const typedLength = typed.startsWith("/") ? typed.length : typed.length + 1;
+    // Shows exactly what Tab adds, the slash for a folder with subfolders included.
     const ghost =
-      highlighted && fits && highlighted.typedLength === value.trimEnd().length
-        ? highlighted.path.slice(highlighted.typedLength)
+      highlighted && fits && highlighted.typedLength === typedLength && value === value.trimEnd()
+        ? `${highlighted.path.slice(highlighted.typedLength)}${highlighted.hasChildren ? "/" : ""}`
         : "";
 
     const measure = () => {

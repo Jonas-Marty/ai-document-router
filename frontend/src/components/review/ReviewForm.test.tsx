@@ -529,6 +529,15 @@ describe("ReviewForm", () => {
       expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     });
 
+    it("previews what Tab adds, slash included, also for a path typed without its slash", async () => {
+      const { user } = await typeFolder("Finanzen/Q");
+      await screen.findByRole("listbox", { name: "Matching folders" });
+
+      await user.keyboard("{ArrowDown}");
+
+      expect(screen.getByText("uellensteuer/")).toBeInTheDocument();
+    });
+
     it("closes with Escape and leaves Tab to move on", async () => {
       const { user, field } = await typeFolder("/Finanzen/Q");
       await screen.findByRole("listbox", { name: "Matching folders" });
