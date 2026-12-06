@@ -1375,3 +1375,8 @@ meaningful. One line of "why" each; not a full ADR log.
 - **A malformed typed path answers 422 in `/folders/context` and `/folders/path`**, not a
   500: it arrives a keystroke at a time and is the person's mistake to fix.
 - Folder suggestions (review form) are a custom list instead of a native datalist so they match the dark theme and Tab/Enter accept without leaving the field, like an editor's autocomplete. The "would need to be created" box waits until the list closes, since a half-typed segment isn't a folder to create yet.
+- Filing examples show 120 characters of text with markdown stripped instead of 400 raw: the
+  start (marker, sender, place) is what tells documents apart, the rest was line items and
+  table syntax at about 80% of each example's tokens. The same scan filed twice is one
+  example (keyed on the normalised full text, not the content hash, since a re-scan has other
+  bytes), and an approval without fields is not an example: it showed an empty "Fields:".

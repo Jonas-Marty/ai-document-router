@@ -1207,8 +1207,11 @@ accounts; it cannot add them.
 - *Examples:* approved, not reverted documents filed from fields and whose reading still
   exists, filed into a folder inside today's `allowed_root_folders` (one outside them belongs
   to a setup the owner moved away from), newest first, those whose sender or account appears in the text ahead of the rest,
-  up to the configuration's `max_examples`. Each shows the first 400 characters of its text
-  with whitespace collapsed, its fields and its folder.
+  up to the configuration's `max_examples`. Documents whose text is the same after
+  normalising count once (the copy that ranks first), and one approved without any field is
+  left out. Each shows the start of its text with markdown (table rules, `|`, `#`, `*`, `_`,
+  `~`, backticks) removed and whitespace collapsed, cut at a word boundary within 120
+  characters, then its fields and its folder.
 - *Filing rules* as written.
 
 The fields call, the one-call request and the folder call all get the same sections.

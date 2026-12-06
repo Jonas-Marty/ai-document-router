@@ -36,12 +36,17 @@ MAX_ALIAS = 200
 # Without a sender found in the text, every short name is offered; past this many the list
 # costs more context than it is worth.
 MAX_LISTED_SENDERS = 100
-EXAMPLE_TEXT_CHARS = 400
+# The start of a document is what tells documents apart: sender, place, a marker written on
+# the scan. What follows is mostly line items, which say nothing about how to file it.
+EXAMPLE_TEXT_CHARS = 120
 # Fewer digits than this is too common in a document to identify an account by.
 MIN_KEY_DIGITS = 5
 
 _UMLAUTS = str.maketrans({"ü": "ue", "ö": "oe", "ä": "ae", "ß": "ss"})
 _DIGIT_RUNS = re.compile(r"\d+")
+# Markdown a reading carries (tables, headings, emphasis): tokens that teach the model nothing.
+_TABLE_RULES = re.compile(r":?-{3,}:?")
+_MARKUP = re.compile(r"[|#*_~`]+")
 
 
 def normalise(value: str) -> str:
@@ -439,10 +444,24 @@ def _examples(
     rows = [
         row
         for row in rows
-        if row[1].id not in excluded and _in_roots(row[0].final_folder_path, current_roots)
+        if row[1].id not in excluded
+        and _in_roots(row[0].final_folder_path, current_roots)
+        and _described_fields(row[0])
     ]
-    chosen = sorted(rows, key=lambda row: not related(row[0]))[:limit]
-    return [_describe_example(entry, reading) for entry, _, reading in chosen]
+    ordered = sorted(rows, key=lambda row: not related(row[0]))
+    # The same paper scanned and filed twice reads the same; one copy is all it teaches, and
+    # the order above keeps the copy that ranks first.
+    seen: set[str] = set()
+    chosen: list[tuple[HistoryEntry, Reading]] = []
+    for entry, _, reading in ordered:
+        key = normalise(reading.text)
+        if key in seen:
+            continue
+        seen.add(key)
+        chosen.append((entry, reading))
+        if len(chosen) == limit:
+            break
+    return [_describe_example(entry, reading) for entry, reading in chosen]
 
 
 def _in_roots(folder: str, roots: Sequence[str]) -> bool:
@@ -453,18 +472,30 @@ def _in_roots(folder: str, roots: Sequence[str]) -> bool:
     return any(is_within(root, path) for root in roots)
 
 
-def _describe_example(entry: HistoryEntry, reading: Reading) -> str:
-    excerpt = " ".join(reading.text.split())[:EXAMPLE_TEXT_CHARS]
+def _described_fields(entry: HistoryEntry) -> list[str]:
+    """The approved fields as the prompt shows them; empty when none was filled in."""
     fields = entry.name_fields or {}
-    described = [
+    return [
         f"{naming.FIELD_LABELS[key].lower()} {value}"
         for key, value in fields.items()
         if key in naming.FIELD_LABELS and isinstance(value, str) and value
     ]
+
+
+def example_excerpt(text: str) -> str:
+    """The start of a reading without its markdown, cut at a word boundary."""
+    plain = " ".join(_MARKUP.sub(" ", _TABLE_RULES.sub(" ", text)).split())
+    if len(plain) <= EXAMPLE_TEXT_CHARS:
+        return plain
+    cut = plain[: EXAMPLE_TEXT_CHARS + 1]
+    return cut[: cut.rfind(" ")] if " " in cut else cut[:EXAMPLE_TEXT_CHARS]
+
+
+def _describe_example(entry: HistoryEntry, reading: Reading) -> str:
     return "\n".join(
         [
-            f"- Text: {excerpt}",
-            f"  Fields: {' · '.join(described)}",
+            f"- Text: {example_excerpt(reading.text)}",
+            f"  Fields: {' · '.join(_described_fields(entry))}",
             f"  Folder: {entry.final_folder_path}",
         ]
     )
