@@ -460,6 +460,88 @@ describe("ReviewForm", () => {
     expect(screen.getByRole("button", { name: "Browse folders" })).toHaveFocus();
   });
 
+  describe("folder suggestions while typing", () => {
+    function folderNode(path: string, has_children = false, file_count = 0) {
+      return {
+        path,
+        name: path.slice(path.lastIndexOf("/") + 1),
+        has_children,
+        children: null,
+        file_count,
+        recent_files: [],
+      };
+    }
+
+    async function typeFolder(value: string) {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+      vi.mocked(apiClient.getFolderTree).mockImplementation(async (path?: string) =>
+        path === "/Finanzen"
+          ? [
+              folderNode("/Finanzen/Quittungen", false, 2),
+              folderNode("/Finanzen/Quellensteuer", true),
+              folderNode("/Finanzen/Rechnungen", false, 14),
+            ]
+          : [],
+      );
+      const user = userEvent.setup();
+      render(<Harness document={baseDocument} />);
+      const field = screen.getByLabelText("Target folder");
+      await user.clear(field);
+      await user.type(field, value);
+      return { user, field };
+    }
+
+    it("lists only the folders that start with what was typed", async () => {
+      await typeFolder("/Finanzen/q");
+
+      const list = await screen.findByRole("listbox", { name: "Matching folders" });
+      const options = screen.getAllByRole("option");
+      expect(options.map((option) => option.textContent)).toEqual([
+        "/Finanzen/Quittungen2 files",
+        "/Finanzen/Quellensteuer0 files",
+      ]);
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+      expect(list).not.toHaveTextContent("Rechnungen");
+    });
+
+    it("accepts the highlighted folder with Tab and keeps the cursor in the field", async () => {
+      const { user, field } = await typeFolder("/Finanzen/Q");
+      await screen.findByRole("listbox", { name: "Matching folders" });
+
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+      await user.keyboard("{Tab}");
+
+      // It has subfolders, so the slash is added for the next level.
+      expect(field).toHaveValue("/Finanzen/Quellensteuer/");
+      expect(field).toHaveFocus();
+    });
+
+    it("accepts with Enter, and a folder without subfolders closes the list", async () => {
+      const { user, field } = await typeFolder("/Finanzen/Qu");
+      await screen.findByRole("listbox", { name: "Matching folders" });
+
+      await user.keyboard("{Enter}");
+
+      expect(field).toHaveValue("/Finanzen/Quittungen");
+      expect(field).toHaveFocus();
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    it("closes with Escape and leaves Tab to move on", async () => {
+      const { user, field } = await typeFolder("/Finanzen/Q");
+      await screen.findByRole("listbox", { name: "Matching folders" });
+
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      expect(field).toHaveValue("/Finanzen/Q");
+
+      await user.keyboard("{Tab}");
+      expect(field).not.toHaveFocus();
+    });
+  });
+
   describe("document date in the owner's format (SPEC 8.7)", () => {
     const swiss = { ...emptySettings, date_format: "dd.MM.yyyy" };
     const schema = makeReviewFormSchema(undefined, "dd.MM.yyyy");
