@@ -33,7 +33,10 @@ export function SiblingList({ query }: { query: ReturnType<typeof useFolderConte
 
   if (isError) {
     // A typed path that can't be used says why under the field itself.
-    if (error instanceof ApiError && error.status !== null && error.status < 500) {
+    if (
+      error instanceof ApiError &&
+      (error.code === "outside_allowed_roots" || error.code === "validation_error")
+    ) {
       return (
         <p className="text-sm text-muted-foreground">
           Choose a folder inside your allowed folders to see what's already there.

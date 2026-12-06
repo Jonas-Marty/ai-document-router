@@ -109,7 +109,11 @@ def create_path(webdav: WebDavService, app_settings: AppSettings, path: str) -> 
     if not missing:
         raise WebDAVConflict(f"{target} already exists.")
     for folder in missing:
-        naming.validate_folder_name(folder.rsplit("/", 1)[-1])
+        segment = folder.rsplit("/", 1)[-1]
+        # The picker trims a new name; a typed path is created as written, so a name with
+        # spaces at its ends is refused rather than created (or used to pad past the limit).
+        if naming.validate_folder_name(segment) != segment:
+            raise ValidationError("Folder names can't start or end with a space.")
 
     webdav.mkdir_p(target)
     return _node_for(webdav, target)

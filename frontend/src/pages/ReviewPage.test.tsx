@@ -341,6 +341,24 @@ describe("ReviewPage", () => {
     expect(screen.queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
   });
 
+  it("keeps a server problem with the folder visible, with Try again", async () => {
+    renderReview([SWISSCOM]);
+    vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) => {
+      if (path === "/Documents/Locked") {
+        throw new ApiError("webdav_conflict", "That folder is locked on the server.", 409);
+      }
+      return FOLDER_CONTEXT;
+    });
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("Target folder");
+
+    await user.clear(field);
+    await user.type(field, "/Documents/Locked");
+
+    expect(await screen.findByText("That folder is locked on the server.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
   it("puts a filed document back and reopens it on how it was filed when Undo is pressed", async () => {
     renderReview([SWISSCOM, SAC, HELVETIA], { path: "/review/2" });
     vi.mocked(apiClient.approveDocument).mockResolvedValue(routed(SAC));

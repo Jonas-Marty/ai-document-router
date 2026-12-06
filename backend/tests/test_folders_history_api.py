@@ -283,6 +283,17 @@ class TestCreateFolderPath:
         assert response.status_code == 422
         assert fake.mkdirs == []
 
+    @pytest.mark.parametrize("segment", [" Finance", "Finance ", " " + "x" * 100])
+    def test_refuses_names_with_spaces_at_their_ends(
+        self, configured: TestClient, fake: FakeWebDav, segment: str
+    ) -> None:
+        fake.existing.add(ROOT)
+
+        response = configured.post("/api/v1/folders/path", json={"path": f"{ROOT}/{segment}/2026"})
+
+        assert response.status_code == 422
+        assert fake.mkdirs == []
+
     def test_refuses_the_watch_folder(self, client: TestClient, fake: FakeWebDav) -> None:
         with Session(db.engine) as session:
             settings = signed_in_settings(session)
