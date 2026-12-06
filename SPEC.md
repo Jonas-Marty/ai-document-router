@@ -1034,8 +1034,11 @@ Input assembled by the backend, with the limits of the document's configuration:
   text at all, set `proposal_status=failed` and `proposal_error` to the OCR failure's own
   reason when there is one, else `"No text layer found in this document."` The document
   stays fully approvable by hand either way.
-- The folder tree under the allowed roots, as an indented path list, depth-capped at 4 and
-  capped at `max_folders` (default 250), shallower folders kept first.
+- The folder tree under the allowed roots, depth-capped at 4 and capped at `max_folders`
+  (default 250), shallower folders kept first. Shown as an indented tree, two spaces per
+  level: each line shows only its own folder's name, except a folder with no listed parent
+  (an allowed root), which shows its full path. A line before the tree explains the format
+  and asks for the full absolute path, with a real folder from the list as the example.
 - Up to `max_examples` (default 8) approved examples (6.3c). Before anything has been
   approved, as many example filenames sampled from across those folders instead, so the model
   can still see the convention; with a `filename_pattern` set, only names that match it
@@ -1063,7 +1066,9 @@ endpoint's `json_mode`. `auto` asks with `response_format` `json_schema` first, 
 one an endpoint and model accepted is remembered in memory and asked for first from then on.
 A fixed mode asks only that way. The schema lists the folders sent in the prompt as an `enum`
 for `target_folder_path`, so a schema-constrained model cannot invent one, and forbids other
-keys.
+keys. Without a schema the folder is still checked against that list: a reply that names
+the tail of exactly one listed folder (`2024`, `/Steuern/2024`) is read as that folder, and
+anything else not on the list fails validation.
 Connecting gives up after 5 seconds; the reply gets the endpoint's own `timeout_seconds`
 (default 120). One retry on a failed connection, or on a 5xx that arrived within 5 seconds;
 a reply that timed out is not retried, since the timeout is already the longest allowed,
