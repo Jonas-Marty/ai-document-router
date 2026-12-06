@@ -279,6 +279,49 @@ describe("ReviewPage", () => {
     );
   });
 
+  it("waits with the folders to create until the suggestion list closes", async () => {
+    renderReview([SWISSCOM]);
+    vi.mocked(apiClient.getFolderTree).mockImplementation(async (path) =>
+      path === "/Documents/Finance"
+        ? [
+            {
+              path: "/Documents/Finance/Swisscom",
+              name: "Swisscom",
+              has_children: false,
+              children: null,
+              file_count: 3,
+              recent_files: [],
+            },
+          ]
+        : [],
+    );
+    vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) =>
+      path === "/Documents/Finance/S"
+        ? { ...FOLDER_CONTEXT, path, exists: false, missing_folders: ["/Documents/Finance/S"] }
+        : FOLDER_CONTEXT,
+    );
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("Target folder");
+
+    await user.clear(field);
+    await user.type(field, "/Documents/Finance/S");
+
+    expect(await screen.findByRole("listbox", { name: "Matching folders" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiClient.getFolderContext).toHaveBeenCalledWith(
+        "/Documents/Finance/S",
+        expect.anything(),
+      ),
+    );
+    // Let the answer render, so the box's absence is the list holding it back.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(/would need to be created/)).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(await screen.findByText("1 folder would need to be created")).toBeInTheDocument();
+  });
+
   it("holds Approve until a typed folder that doesn't exist is created", async () => {
     renderReview([SWISSCOM]);
     const missing = ["/Documents/Finance/Sunrise", "/Documents/Finance/Sunrise/2026"];

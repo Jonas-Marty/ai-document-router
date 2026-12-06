@@ -1374,3 +1374,4 @@ meaningful. One line of "why" each; not a full ADR log.
   component or dependency.
 - **A malformed typed path answers 422 in `/folders/context` and `/folders/path`**, not a
   500: it arrives a keystroke at a time and is the person's mistake to fix.
+- Folder suggestions (review form) are a custom list instead of a native datalist so they match the dark theme and Tab/Enter accept without leaving the field, like an editor's autocomplete. The "would need to be created" box waits until the list closes, since a half-typed segment isn't a folder to create yet.
