@@ -13,6 +13,8 @@ import { queryKeys } from "./queryKeys";
 const IDLE_INTERVAL_MS = 60_000;
 // While something is being analysed, often enough to follow it from card to card.
 const ANALYSING_INTERVAL_MS = 3_000;
+// Catches analyses started elsewhere, such as Analyse again on the review screen.
+const ACTIVITY_IDLE_INTERVAL_MS = 15_000;
 
 export type InboxFilters = Omit<InboxQuery, "offset" | "limit">;
 
@@ -92,6 +94,21 @@ export function useAnalysisEstimate(ids: string[], configurationId: string | und
     queryKey: ["inbox-estimate", configurationId ?? null, ids] as const,
     queryFn: () => apiClient.estimateAnalysis(ids, configurationId as string),
     enabled: configurationId !== undefined && ids.length > 0,
+  });
+}
+
+/** What analysis is doing, for the header on every page. Polled more often than the
+ * connection probes: the endpoint only reads the database, and a pill that lags a minute
+ * behind pressing Analyse would answer "did it start?" with "no". */
+export function useActivity() {
+  return useQuery({
+    queryKey: queryKeys.inboxActivity,
+    queryFn: () => apiClient.getActivity(),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const active = data && data.analysing + data.queued + data.waiting > 0;
+      return active ? ANALYSING_INTERVAL_MS : ACTIVITY_IDLE_INTERVAL_MS;
+    },
   });
 }
 

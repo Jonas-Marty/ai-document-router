@@ -128,6 +128,10 @@ export interface InboxCard {
   flags: CheckFlag[];
   analysis_stage: string | null;
   waiting_reason: string | null;
+  /** The poller will pick it up without anyone pressing Analyse. */
+  queued: boolean;
+  /** 1-based place among the queued documents that have not started; null otherwise. */
+  queue_position: number | null;
   error: string | null;
   history_entry_id: string | null;
   revertible: boolean;
@@ -179,6 +183,16 @@ export interface AnalysisEstimate {
 export interface BulkTrashResponse {
   trashed: number;
   failed: { id: string; message: string }[];
+}
+
+/** What analysis is doing right now, for the header. */
+export interface Activity {
+  analysing: number;
+  queued: number;
+  waiting: number;
+  waiting_reason: string | null;
+  /** Ids of the connections a call is in flight on. */
+  busy_connections: string[];
 }
 
 export interface EndpointStatus {

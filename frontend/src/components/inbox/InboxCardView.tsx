@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, FileText, Loader2, PenLine } from "lucide-react";
+import { AlertTriangle, Clock, FileText, Loader2, PauseCircle, PenLine } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -64,12 +64,36 @@ function AnalysisStatus({ card }: { card: InboxCard }) {
       </p>
     );
   }
-  return (
-    <p className="flex items-start gap-1 text-sm text-muted-foreground">
-      <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-      <span className="break-words">{card.waiting_reason ?? "Waiting for its turn"}</span>
-    </p>
-  );
+  if (card.waiting_reason) {
+    return (
+      <p className="flex items-start gap-1 text-sm text-muted-foreground">
+        <PauseCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span className="break-words">{card.waiting_reason}</span>
+      </p>
+    );
+  }
+  if (card.queued) {
+    return (
+      <p className="flex items-start gap-1 text-sm text-muted-foreground">
+        <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span className="break-words">
+          {card.queue_position === null
+            ? "Queued"
+            : `Queued · ${ordinal(card.queue_position)} in line`}
+        </span>
+      </p>
+    );
+  }
+  return <p className="text-sm text-muted-foreground">Not requested</p>;
+}
+
+const ORDINAL_SUFFIXES: Record<number, string> = { 1: "st", 2: "nd", 3: "rd" };
+
+function ordinal(place: number): string {
+  const tens = place % 100;
+  if (tens >= 11 && tens <= 13) return `${place}th`;
+  const suffix = ORDINAL_SUFFIXES[place % 10] ?? "th";
+  return `${place}${suffix}`;
 }
 
 /** SPEC 8.6: one document in the grid. Open groups link to the review screen and can be

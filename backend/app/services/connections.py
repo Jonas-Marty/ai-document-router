@@ -88,7 +88,8 @@ def call_step[T](step: ResolvedStep, call: Callable[[ResolvedStep], T], task: Ai
     progress.report(f"{_VERBS.get(task, str(task))} with {step.label}…")
     started = time.monotonic()
     try:
-        result = call(step)
+        with progress.using(step.endpoint_id):
+            result = call(step)
     except PromptTooLong as exc:
         _observe(task, step, "too_long", started)
         logger.warning("%s via %s not sent: %s", task, step.label, exc.message)

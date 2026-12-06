@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import case
 from sqlmodel import Session, col, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 from app.models import (
     AiTask,
@@ -99,6 +100,28 @@ class ReadingFailed(Exception):
         super().__init__(reason)
 
 
+def queue_query(app_settings: AppSettings) -> SelectOfScalar[Document]:
+    """The documents the poller will analyse without anyone doing anything more, in its order."""
+    query = (
+        select(Document)
+        .where(Document.user_id == app_settings.user_id)
+        .where(Document.proposal_status == ProposalStatus.pending)
+        # Filed documents keep their proposal_status; analysing one would attach a proposal
+        # to a document nobody is going to review.
+        .where(Document.status.in_(QUEUED_STATUSES))  # type: ignore[attr-defined]
+        # Waiting ones last, so documents that can run are not crowded out of the batch by
+        # ones that will probably wait again.
+        .order_by(
+            case((Document.waiting_reason.is_(None), 0), else_=1),  # type: ignore[union-attr]
+            Document.discovered_at,  # type: ignore[arg-type]
+        )
+    )
+    if not app_settings.auto_analyse:
+        # SPEC 6.2: only what someone asked for. The rest waits in To analyse, unbilled.
+        query = query.where(col(Document.analysis_requested).is_(True))
+    return query
+
+
 def run_batch(
     session: Session,
     service: WebDavService,
@@ -113,24 +136,7 @@ def run_batch(
     not downloaded a second time. `probe` defaults to a real request to each connection,
     looked up per call so tests can replace it.
     """
-    query = (
-        select(Document)
-        .where(Document.user_id == app_settings.user_id)
-        .where(Document.proposal_status == ProposalStatus.pending)
-        # Filed documents keep their proposal_status; analysing one would attach a proposal
-        # to a document nobody is going to review.
-        .where(Document.status.in_(QUEUED_STATUSES))  # type: ignore[attr-defined]
-        # Waiting ones last, so documents that can run are not crowded out of the batch by
-        # ones that will probably wait again.
-        .order_by(
-            case((Document.waiting_reason.is_(None), 0), else_=1),  # type: ignore[union-attr]
-            Document.discovered_at,  # type: ignore[arg-type]
-        )
-        .limit(app_settings.proposal_batch_size)
-    )
-    if not app_settings.auto_analyse:
-        # SPEC 6.2: only what someone asked for. The rest waits in To analyse, unbilled.
-        query = query.where(col(Document.analysis_requested).is_(True))
+    query = queue_query(app_settings).limit(app_settings.proposal_batch_size)
     documents = session.exec(query).all()
     if not documents:
         return 0, 0

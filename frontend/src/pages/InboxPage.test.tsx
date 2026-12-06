@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  Activity,
   Configuration,
   InboxCard,
   InboxGroup,
@@ -15,6 +16,7 @@ import InboxPage from "./InboxPage";
 vi.mock("@/services/api/client", () => ({
   apiClient: {
     getInbox: vi.fn(),
+    getActivity: vi.fn(),
     getThumbnailUrl: (id: string) => `/thumb/${id}`,
     analyseDocuments: vi.fn(),
     trashDocuments: vi.fn(),
@@ -46,6 +48,8 @@ function card(id: string, overrides: Partial<InboxCard> = {}): InboxCard {
     flags: [],
     analysis_stage: null,
     waiting_reason: null,
+    queued: false,
+    queue_position: null,
     error: null,
     history_entry_id: null,
     revertible: false,
@@ -53,6 +57,14 @@ function card(id: string, overrides: Partial<InboxCard> = {}): InboxCard {
     ...overrides,
   };
 }
+
+const IDLE: Activity = {
+  analysing: 0,
+  queued: 0,
+  waiting: 0,
+  waiting_reason: null,
+  busy_connections: [],
+};
 
 const COUNTS: Record<InboxGroup, number> = { analyse: 2, ready: 2, done: 1, trashed: 0 };
 
@@ -129,6 +141,7 @@ describe("InboxPage", () => {
           ]),
     );
     vi.mocked(apiClient.listConfigurations).mockResolvedValue([DAILY]);
+    vi.mocked(apiClient.getActivity).mockResolvedValue(IDLE);
     vi.mocked(apiClient.getEndpointStatuses).mockResolvedValue([
       { id: "ep1", name: "Infomaniak", reachable: false },
     ]);
@@ -401,14 +414,33 @@ describe("InboxPage", () => {
         { analysing: 1 },
       ),
     );
+    vi.mocked(apiClient.getActivity).mockResolvedValue({ ...IDLE, analysing: 1, queued: 1 });
     renderPage("/?tab=analyse");
 
     const grid = await screen.findByRole("list", { name: "To analyse" });
-    expect(screen.getByText("Analysing 1 of 2 now")).toBeVisible();
+    expect(await screen.findByText("Analysing 1 now · 1 queued")).toBeVisible();
     const items = within(grid).getAllByRole("listitem", { name: /scan_/ });
     expect(within(items[0] as HTMLElement).getByText("Analysing")).toBeVisible();
     expect(within(items[0] as HTMLElement).getByText("Reading page 2 of 3")).toBeVisible();
     expect(within(items[1] as HTMLElement).queryByText("Analysing")).not.toBeInTheDocument();
+  });
+
+  it("tells a queued document from one nobody asked for", async () => {
+    vi.mocked(apiClient.getInbox).mockResolvedValue(
+      page(
+        [
+          card("q", { proposal_status: "pending", name: null, queued: true, queue_position: 3 }),
+          card("n", { proposal_status: "pending", name: null }),
+        ],
+        { auto_analyse: false },
+      ),
+    );
+    renderPage("/?tab=analyse");
+
+    const grid = await screen.findByRole("list", { name: "To analyse" });
+    const [queued, unasked] = within(grid).getAllByRole("listitem", { name: /scan_/ });
+    expect(within(queued as HTMLElement).getByText("Queued · 3rd in line")).toBeVisible();
+    expect(within(unasked as HTMLElement).getByText("Not requested")).toBeVisible();
   });
 
   it("says in To analyse that automatic analysis is off, and where to turn it on", async () => {

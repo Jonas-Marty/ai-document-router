@@ -18,6 +18,7 @@ from app.models import (
     AiCall,
     AiConfiguration,
     AiEndpoint,
+    AiTask,
     AppSettings,
     Document,
     DocumentStatus,
@@ -674,6 +675,104 @@ class TestEstimate:
         assert (result.prompt_tokens, result.cost) == (1000, None)
 
 
+class TestAnalysisQueue:
+    def queue(self, session: Session, app_settings: AppSettings) -> dict[str, Document]:
+        app_settings.auto_analyse = False
+        made: dict[str, Document] = {}
+        for minute, name in enumerate(["second", "first", "running", "waiting", "unasked"]):
+            found = document(session, f"{name}.pdf", proposal_status=ProposalStatus.pending)
+            found.discovered_at = datetime(2026, 8, 21, 9, 10 - minute)
+            found.analysis_requested = name != "unasked"
+            if name == "waiting":
+                found.waiting_reason = "Waiting for Tower to read"
+            made[name] = found
+        session.commit()
+        return made
+
+    def test_cards_tell_queued_from_not_requested(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        made = self.queue(session, app_settings)
+
+        with progress.tracking(made["running"].id):
+            progress.report("Reading the document…")
+            items = inbox.page(session, None, OWNER, group=inbox.Group.analyse).items
+        cards = {card.original_filename: card for card in items}
+
+        assert (cards["first.pdf"].queued, cards["first.pdf"].queue_position) == (True, 1)
+        assert (cards["second.pdf"].queued, cards["second.pdf"].queue_position) == (True, 2)
+        assert (cards["running.pdf"].queued, cards["running.pdf"].queue_position) == (True, None)
+        assert (cards["waiting.pdf"].queued, cards["waiting.pdf"].queue_position) == (True, None)
+        assert (cards["unasked.pdf"].queued, cards["unasked.pdf"].queue_position) == (False, None)
+
+    def test_with_automatic_analysis_every_open_document_is_queued(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        self.queue(session, app_settings)
+        app_settings.auto_analyse = True
+        session.commit()
+
+        card = next(
+            card
+            for card in inbox.page(session, None, OWNER, group=inbox.Group.analyse).items
+            if card.original_filename == "unasked.pdf"
+        )
+        assert card.queued
+
+    def test_activity_counts_running_queued_and_waiting(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        made = self.queue(session, app_settings)
+
+        with progress.tracking(made["running"].id):
+            progress.report("Reading the document…")
+            activity = inbox.activity(session, app_settings)
+
+        assert (activity.analysing, activity.queued, activity.waiting) == (1, 2, 1)
+        assert activity.waiting_reason == "Waiting for Tower to read"
+        assert inbox.activity(session, app_settings).analysing == 0
+
+    def test_activity_names_only_the_callers_busy_connections(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        session.add(
+            User(id="other", email="o@example.com", password_hash="x", created_at=utc_now())
+        )
+        mine = AiEndpoint(
+            user_id=OWNER, name="Tower", base_url="https://t.test/v1", created_at=utc_now()
+        )
+        theirs = AiEndpoint(
+            user_id="other", name="Tower", base_url="https://t.test/v1", created_at=utc_now()
+        )
+        session.add_all([mine, theirs])
+        session.commit()
+
+        with progress.using(mine.id), progress.using(theirs.id):
+            assert inbox.activity(session, app_settings).busy_connections == [mine.id]
+        assert inbox.activity(session, app_settings).busy_connections == []
+
+    def test_a_connection_stays_busy_until_its_last_call_ends(self) -> None:
+        with progress.using("tower"):
+            with progress.using("tower"):
+                pass
+            assert progress.busy_endpoints() == {"tower"}
+        assert progress.busy_endpoints() == set()
+
+    def test_a_step_call_marks_its_connection_busy_while_it_runs(self) -> None:
+        step = connections.ResolvedStep(
+            endpoint_name="Tower",
+            endpoint_url="https://t.test/v1",
+            api_key=None,
+            model_name="m",
+            endpoint_id="tower",
+        )
+
+        seen = connections.call_step(step, lambda _: progress.busy_endpoints(), AiTask.filing)
+
+        assert seen == {"tower"}
+        assert progress.busy_endpoints() == set()
+
+
 class TestConnectionStatus:
     def test_probes_each_connection_once_a_minute(
         self, session: Session, monkeypatch: pytest.MonkeyPatch
@@ -779,6 +878,16 @@ class TestApi:
         assert (
             client.post("/api/v1/documents/dismiss-former", json={"folder": ""}).status_code == 422
         )
+
+    def test_activity_route(self, client: TestClient) -> None:
+        body = client.get("/api/v1/inbox/activity").json()
+        assert body == {
+            "analysing": 0,
+            "queued": 0,
+            "waiting": 0,
+            "waiting_reason": None,
+            "busy_connections": [],
+        }
 
     def test_endpoint_status_route(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch

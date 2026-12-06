@@ -874,6 +874,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/inbox?group=&q=&sender=&folder=&sort=&offset=0&limit=48` | — | `InboxPage` (6.4b) — one group's cards with every group's count |
+| GET | `/inbox/activity` | — | `{ analysing, queued, waiting, waiting_reason, busy_connections }` — the poller's queue for this user and their connections with a call in flight; reads no WebDAV |
 | GET | `/documents/{id}` | — | `Document` |
 | GET | `/documents/{id}/thumbnail` | — | JPEG of the first page, at most 320 px wide, `Cache-Control: private, max-age=86400` |
 | POST | `/documents/analyse` | `{ document_ids, configuration_id? }` | `{ queued: number }` — open documents only, others are left alone; same contract as `/regenerate` |
@@ -1706,10 +1707,12 @@ sort select. A card grid: one column on phones, up to four on wide screens, 48 p
 `Load more`. Each card: first-page thumbnail (lazy, an icon when there is none), the name
 (proposed, filed, or the original while there is none), folder, the configuration and the
 upload time; flags as small badges with a readable label; "Later" marked; in To analyse the
-stage, waiting reason or error. Clicking a card in To analyse or Ready opens `/review/:id`.
+stage, waiting reason or error, else "Queued · 3rd in line" for a document the poller will
+pick up on its own (`queued`, `queue_position`) or "Not requested". Clicking a card in To analyse or Ready opens `/review/:id`.
 In To analyse, documents being analysed right now come first whatever the sort, with an
 "Analysing" badge on the thumbnail and a dashed border, and a line above the grid says
-"Analysing n of total now" or "Nothing is being analysed right now" (`InboxPage.analysing`).
+"Analysing 2 now · 7 queued · 1 waiting for a connection" or "Nothing is being analysed right
+now", from `/inbox/activity`. The To analyse tab spins while anything is analysed.
 
 **Multi-select** in To analyse and Ready: a checkbox per card and "Select all on page".
 The action bar (sticky at the bottom on phones) offers `Analyse` (To analyse) or
@@ -1733,7 +1736,14 @@ Trashed "Nothing in the trash." With a search or filter: "No documents match." a
 `Clear filters` button.
 
 **Connection status** in the app header: a dot per connection (green reachable, grey not)
-with the name beside it from 1024 px, a single summary dot on phones; polled every 60 s.
+with the name beside it from 1024 px, a single summary dot on phones; polled every 60 s. A
+connection with a call in flight (analysis, Lab, transcription) shows a spinner instead of
+its dot.
+
+**Activity pill** in the app header, left of the connections, on every page: "Analysing 2 ·
+7 queued" with a spinner, a clock when only queued, orange "9 waiting" with the reason when
+nothing can run; only the total on phones. Absent while idle. Links to To analyse. Polls
+`/inbox/activity` every 3 s while anything is active, else every 15 s.
 
 ### 8.7 Settings
 

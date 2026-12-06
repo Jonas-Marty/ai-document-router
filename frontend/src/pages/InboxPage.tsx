@@ -28,6 +28,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRetryFailedProposals } from "@/hooks/useDocument";
 import {
+  useActivity,
   useAnalyseDocuments,
   useInbox,
   useRevertHistoryEntry,
@@ -35,7 +36,7 @@ import {
 } from "@/hooks/useInbox";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
-import type { InboxCard, InboxGroup } from "@/services/api/types";
+import type { Activity, InboxCard, InboxGroup } from "@/services/api/types";
 
 const GROUPS: { value: InboxGroup; label: string }[] = [
   { value: "analyse", label: "To analyse" },
@@ -85,6 +86,7 @@ export default function InboxPage() {
   const chosen = cards.filter((card) => selected.has(card.id)).map((card) => card.id);
 
   const analyse = useAnalyseDocuments();
+  const activity = useActivity().data;
   const trash = useTrashDocuments();
   const revert = useRevertHistoryEntry();
   const retryFailed = useRetryFailedProposals();
@@ -164,7 +166,12 @@ export default function InboxPage() {
 
       <FormerFolderBanner folders={latest?.former_folders ?? []} />
 
-      <GroupTabs group={group} counts={counts} onChange={switchGroup} />
+      <GroupTabs
+        group={group}
+        counts={counts}
+        analysing={(activity?.analysing ?? 0) > 0}
+        onChange={switchGroup}
+      />
 
       <InboxFilters
         idPrefix="inbox"
@@ -175,7 +182,7 @@ export default function InboxPage() {
 
       {group === "analyse" && latest && latest.total > 0 && (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          {analyseSummary(latest.analysing, latest.total)}
+          {analyseSummary(activity)}
         </p>
       )}
 
@@ -381,10 +388,13 @@ export default function InboxPage() {
 function GroupTabs({
   group,
   counts,
+  analysing,
   onChange,
 }: {
   group: InboxGroup;
   counts: Record<InboxGroup, number> | undefined;
+  /** Spins on To analyse, so the work shows from the other tabs too. */
+  analysing: boolean;
   onChange: (group: InboxGroup) => void;
 }) {
   const label = (row: (typeof GROUPS)[number]) =>
@@ -410,6 +420,9 @@ function GroupTabs({
             )}
             onClick={() => onChange(row.value)}
           >
+            {row.value === "analyse" && analysing && (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            )}
             {row.label}
             {counts && (
               <span className="rounded bg-secondary px-1.5 py-0.5 text-xs tabular-nums text-secondary-foreground">
@@ -480,9 +493,14 @@ function WaitingBanner({
   );
 }
 
-/** What the To analyse tab is doing, at a glance. Counted against the whole tab, failed
- * documents included: each of those cards says that it failed. */
-function analyseSummary(analysing: number, total: number): string {
-  if (analysing === 0) return "Nothing is being analysed right now";
-  return `Analysing ${analysing} of ${total} now`;
+/** What the To analyse tab is doing, at a glance: the same counts as the header pill, so
+ * the two never disagree. Documents nobody asked for say so on their own cards. */
+function analyseSummary(activity: Activity | undefined): string {
+  if (!activity) return "";
+  const parts = [
+    activity.analysing > 0 && `Analysing ${activity.analysing} now`,
+    activity.queued > 0 && `${activity.queued} queued`,
+    activity.waiting > 0 && `${activity.waiting} waiting for a connection`,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : "Nothing is being analysed right now";
 }

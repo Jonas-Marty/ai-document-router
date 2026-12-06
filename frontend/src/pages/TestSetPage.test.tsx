@@ -57,6 +57,8 @@ function card(id: string, name: string, folder: string | null): InboxCard {
     flags: [],
     analysis_stage: null,
     waiting_reason: null,
+    queued: false,
+    queue_position: null,
     error: null,
     history_entry_id: "h",
     revertible: true,
