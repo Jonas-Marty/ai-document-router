@@ -63,7 +63,8 @@ SYSTEM_PROMPT = (
     "normal case (Rechnung, Kontoeröffnungsbestätigung)\n"
     "- period: the period the document covers, as printed (01.09.2026 - 30.09.2026), or null\n"
     "- number: the invoice or document number, or null\n"
-    "- target_folder_path: an absolute path chosen from the folder list, nothing invented\n"
+    "- target_folder_path: the full absolute path of a folder in the folder list, nothing "
+    "invented\n"
     "- confidence_score: 0.0 to 1.0\n"
     "Leave account, period and number null unless the document clearly shows one. Never fill "
     "them with something nearby: a footer code, a page number or a reference meant for the "
@@ -107,10 +108,21 @@ FOLDER_SYSTEM_PROMPT = (
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
     "target_folder_path, confidence_score.\n"
     "- reasoning_text: one or two plain sentences on why this folder. Not markdown.\n"
-    "- target_folder_path: an absolute path chosen from the folder list, nothing invented\n"
+    "- target_folder_path: the full absolute path of a folder in the folder list, nothing "
+    "invented\n"
     "- confidence_score: 0.0 to 1.0\n"
     "The message may include additional instructions from the person whose archive this is. "
     "Follow them, unless they conflict with the reply format above."
+)
+
+FOLDERS_HEADING = "Folders available (choose exactly one):"
+
+# In the user message, beside the tree, rather than in the system prompt: a configuration
+# can replace the system prompt, and the tree is unreadable without this.
+FOLDER_TREE_NOTE = (
+    "The folders are an indented tree: each line is a subfolder of the nearest line above it "
+    "with less indentation, and shows only that subfolder's own name. Reply with the folder's "
+    "full absolute path, every parent included, e.g. {example}"
 )
 
 INSTRUCTIONS_HEADING = "Additional instructions from the person whose archive this is:"
@@ -528,8 +540,7 @@ def build_prompt(
     sections: list[str] = []
     if with_folders:
         sections += [
-            "Folders available (choose exactly one):",
-            "\n".join(_render_tree(folder_tree, max_folders)) or "(none)",
+            *_folder_section(folder_tree, max_folders),
         ]
 
     if knowledge:
@@ -569,8 +580,7 @@ def build_folder_prompt(
         if value is not None
     ]
     sections = [
-        "Folders available (choose exactly one):",
-        "\n".join(_render_tree(folder_tree, max_folders)) or "(none)",
+        *_folder_section(folder_tree, max_folders),
         "",
         "What the document is:",
         "\n".join(described),
@@ -598,15 +608,53 @@ def prompt_folders(paths: list[str], max_folders: int = MAX_TREE_FOLDERS) -> lis
 
 
 def _render_tree(paths: list[str], max_folders: int = MAX_TREE_FOLDERS) -> list[str]:
-    """Render absolute paths as an indented list of prompt_folders, noting what was dropped."""
+    """Render prompt_folders as an indented tree of names, noting what was dropped.
+
+    Each line shows only what its folder adds to the nearest folder listed above it, two
+    spaces deeper: repeating every parent on every line spent most of the list's tokens on
+    the same prefixes. A folder with no listed ancestor -- an allowed root -- keeps its full
+    path, so every line can be read back to an absolute path (see FOLDER_TREE_NOTE).
+    """
     within_depth = {path for path in paths if path.count("/") - 1 < MAX_TREE_DEPTH}
     kept = prompt_folders(paths, max_folders)
 
-    rendered = [f"{'  ' * (path.count('/') - 1)}{path}" for path in kept]
+    rendered: list[str] = []
+    # Listed ancestors of the current line, outermost first. Segment order puts every folder
+    # straight after its parent, which a plain string sort does not: "/A B" sorts between
+    # "/A" and "/A/B".
+    ancestors: list[str] = []
+    for path in sorted(kept, key=_segments):
+        while ancestors and not _is_strictly_within(ancestors[-1], path):
+            ancestors.pop()
+        if ancestors:
+            label = path[len(ancestors[-1]) :].lstrip("/")
+        else:
+            label = path
+        rendered.append(f"{'  ' * len(ancestors)}{label}")
+        ancestors.append(path)
+
     dropped = len(within_depth) - len(kept)
     if dropped:
         rendered.append(f"(and {dropped} more folders, not shown)")
     return rendered
+
+
+def _segments(path: str) -> list[str]:
+    return [segment for segment in path.split("/") if segment]
+
+
+def _is_strictly_within(ancestor: str, path: str) -> bool:
+    return path != ancestor and is_within(ancestor, path)
+
+
+def _folder_section(folder_tree: list[str], max_folders: int) -> list[str]:
+    """The prompt's folder list: how to read it, then the tree."""
+    rendered = _render_tree(folder_tree, max_folders)
+    if not rendered:
+        return [FOLDERS_HEADING, "(none)"]
+    choices = prompt_folders(folder_tree, max_folders)
+    example = max(choices, key=lambda path: (len(_segments(path)), path))
+    return [FOLDERS_HEADING, FOLDER_TREE_NOTE.format(example=example), "\n".join(rendered)]
 
 
 def request_proposal(
@@ -652,7 +700,9 @@ def request_proposal(
     fields = _validate_fields(parsed)
     return Proposal(
         suggested_name=_validate_name(_assemble(document_date, fields, name_template)),
-        target_folder_path=_validate_folder(parsed.get("target_folder_path"), allowed_roots),
+        target_folder_path=_validate_folder(
+            parsed.get("target_folder_path"), allowed_roots, folder_choices
+        ),
         document_date=document_date,
         confidence_score=_validate_confidence(parsed.get("confidence_score")),
         reasoning_text=_validate_reasoning(parsed.get("reasoning_text")),
@@ -741,7 +791,9 @@ def request_folder(
     reasoning = [fields.reasoning_text, _validate_reasoning(parsed.get("reasoning_text"))]
     return Proposal(
         suggested_name=fields.suggested_name,
-        target_folder_path=_validate_folder(parsed.get("target_folder_path"), allowed_roots),
+        target_folder_path=_validate_folder(
+            parsed.get("target_folder_path"), allowed_roots, folder_choices
+        ),
         document_date=fields.document_date,
         confidence_score=min(
             fields.confidence_score, _validate_confidence(parsed.get("confidence_score"))
@@ -1433,9 +1485,21 @@ def _validate_name(value: object) -> str:
     return name
 
 
-def _validate_folder(value: object, allowed_roots: list[str]) -> str:
+def _validate_folder(
+    value: object, allowed_roots: list[str], folder_choices: list[str] | None = None
+) -> str:
+    """The folder the model chose, as an absolute path inside an allowed root.
+
+    With `folder_choices` -- the folders the prompt listed -- the folder must also be one of
+    them. The prompt shows the tree by name only, so a model that misreads it tends to answer
+    with the tail of a path ("2024", "/Steuern/2024"); when exactly one listed folder ends
+    that way, that is the one it meant. Anything else fails rather than being filed
+    somewhere that does not exist.
+    """
     if not isinstance(value, str):
         raise ProposalRejected("The model didn't return a destination folder.")
+    if folder_choices and value.strip() and not value.strip().startswith("/"):
+        value = "/" + value.strip()
     try:
         folder = normalize_path(value)
     except ValueError as exc:
@@ -1443,9 +1507,20 @@ def _validate_folder(value: object, allowed_roots: list[str]) -> str:
 
     if not allowed_roots:
         raise ProposalRejected("No allowed folders are configured yet — set them in Settings.")
+    if folder_choices:
+        folder = _resolve_choice(folder, folder_choices)
     if not any(is_within(normalize_path(root), folder) for root in allowed_roots):
         raise ProposalRejected(f"The model chose '{folder}', which is outside your folders.")
     return folder
+
+
+def _resolve_choice(folder: str, folder_choices: list[str]) -> str:
+    if folder in folder_choices:
+        return folder
+    matches = [choice for choice in folder_choices if choice.endswith(folder)]
+    if len(matches) == 1:
+        return matches[0]
+    raise ProposalRejected(f"The model chose '{folder}', which is not in your folder list.")
 
 
 # Models frequently express "no date" as a word rather than JSON null.

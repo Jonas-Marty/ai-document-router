@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from app.schemas import UsageSummaryRead
-from app.services import ai
+from app.services import ai, naming
 from app.services.ai import AIUnavailable, ProposalRejected, request_proposal
 
 ROOTS = ["/Documents", "/Archive"]
@@ -35,7 +35,11 @@ def completion(reply: dict[str, Any] | str) -> dict[str, Any]:
     return {"choices": [{"message": {"content": content}}]}
 
 
-def call(reply: dict[str, Any] | str, roots: list[str] | None = None) -> ai.Proposal:
+def call(
+    reply: dict[str, Any] | str,
+    roots: list[str] | None = None,
+    choices: list[str] | None = None,
+) -> ai.Proposal:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=completion(reply))
 
@@ -47,6 +51,7 @@ def call(reply: dict[str, Any] | str, roots: list[str] | None = None) -> ai.Prop
             prompt="p",
             allowed_roots=ROOTS if roots is None else roots,
             client=client,
+            folder_choices=choices,
         )
 
 
@@ -145,6 +150,34 @@ class TestRejectsBadOutput:
     def test_rejects_traversal_in_the_folder(self) -> None:
         with pytest.raises(ProposalRejected):
             call({**VALID_REPLY, "target_folder_path": "/Documents/../etc"})
+
+    def test_rejects_a_folder_missing_from_the_list(self) -> None:
+        """The prompt shows names only, so a misread tree reads as an invented folder: inside
+        the roots, but nowhere on the server."""
+        choices = ["/Documents", "/Documents/Finance", "/Documents/Finance/2026"]
+
+        with pytest.raises(ProposalRejected, match="not in your folder list"):
+            call({**VALID_REPLY, "target_folder_path": "/Documents/2026"}, choices=choices)
+
+    @pytest.mark.parametrize("folder", ["2026", "/2026", "Finance/2026", "/Finance/2026"])
+    def test_completes_the_tail_of_a_listed_folder(self, folder: str) -> None:
+        choices = ["/Documents", "/Documents/Finance", "/Documents/Finance/2026"]
+
+        proposal = call({**VALID_REPLY, "target_folder_path": folder}, choices=choices)
+
+        assert proposal.target_folder_path == "/Documents/Finance/2026"
+
+    def test_rejects_a_tail_that_matches_more_than_one_folder(self) -> None:
+        choices = ["/Documents/Finance/2026", "/Documents/Steuern/2026"]
+
+        with pytest.raises(ProposalRejected, match="not in your folder list"):
+            call({**VALID_REPLY, "target_folder_path": "2026"}, choices=choices)
+
+    def test_a_tail_matches_whole_folder_names_only(self) -> None:
+        choices = ["/Documents/Finance/2026"]
+
+        with pytest.raises(ProposalRejected, match="not in your folder list"):
+            call({**VALID_REPLY, "target_folder_path": "/026"}, choices=choices)
 
     @pytest.mark.parametrize("date", ["21.08.2026", "not-a-date", "2026-13-45", 20260821])
     def test_rejects_unparseable_dates(self, date: object) -> None:
@@ -390,10 +423,10 @@ class TestPrompt:
         endpoint reports as an opaque 400."""
         tree = [f"/Documents/{i:04d}" for i in range(ai.MAX_TREE_FOLDERS + 50)]
 
-        prompt = ai.build_prompt("t", tree, [], None)
+        rendered = ai._render_tree(tree)
 
-        assert prompt.count("/Documents/") == ai.MAX_TREE_FOLDERS
-        assert "and 50 more folders" in prompt
+        assert len(rendered) == ai.MAX_TREE_FOLDERS + 1
+        assert rendered[-1] == "(and 50 more folders, not shown)"
 
     def test_keeps_shallow_folders_when_the_cap_bites(self) -> None:
         deep = [f"/Documents/a/{i:04d}" for i in range(ai.MAX_TREE_FOLDERS)]
@@ -401,6 +434,64 @@ class TestPrompt:
         prompt = ai.build_prompt("t", ["/Documents", "/Archive", *deep], [], None)
 
         assert "/Archive" in prompt
+
+    def test_renders_the_tree_by_name_under_each_parent(self) -> None:
+        """Full paths on every line spent most of the list's tokens on repeated prefixes."""
+        tree = [
+            "/Finanzen",
+            "/Finanzen/Steuern",
+            "/Finanzen/Steuern/2024",
+            "/Finanzen/Steuern/2025",
+            "/Finanzen/Versicherung",
+        ]
+
+        assert ai._render_tree(tree) == [
+            "/Finanzen",
+            "  Steuern",
+            "    2024",
+            "    2025",
+            "  Versicherung",
+        ]
+
+    def test_keeps_each_folder_under_its_own_parent(self) -> None:
+        """A string sort puts "/A B" between "/A" and "/A/B", which would hang B under the
+        wrong line once only names are shown."""
+        assert ai._render_tree(["/A", "/A B", "/A/B", "/A-x"]) == [
+            "/A",
+            "  B",
+            "/A B",
+            "/A-x",
+        ]
+
+    def test_a_folder_without_a_listed_parent_keeps_its_full_path(self) -> None:
+        assert ai._render_tree(["/Archiv/2026", "/Archiv/2026/Belege", "/Privat"]) == [
+            "/Archiv/2026",
+            "  Belege",
+            "/Privat",
+        ]
+
+    def test_a_root_of_slash_lists_its_children_by_name(self) -> None:
+        assert ai._render_tree(["/", "/Finanzen", "/Finanzen/Steuern"]) == [
+            "/",
+            "  Finanzen",
+            "    Steuern",
+        ]
+
+    def test_explains_the_tree_with_a_real_full_path(self) -> None:
+        tree = ["/Finanzen", "/Finanzen/Steuern", "/Finanzen/Steuern/2024", "/Privat"]
+
+        for prompt in (
+            ai.build_prompt("t", tree, [], None),
+            ai.build_folder_prompt("t", tree, None, naming.NameFields(sender="ZKB", title="R")),
+        ):
+            assert "indented tree" in prompt
+            assert "e.g. /Finanzen/Steuern/2024" in prompt
+
+    def test_an_empty_tree_has_no_explanation(self) -> None:
+        prompt = ai.build_prompt("t", [], [], None)
+
+        assert "(none)" in prompt
+        assert "indented tree" not in prompt
 
     def test_caps_sample_filenames(self) -> None:
         names = [f"file-{i}.pdf" for i in range(20)]
