@@ -1379,3 +1379,4 @@ meaningful. One line of "why" each; not a full ADR log.
   caller's own connections before it leaves `/inbox/activity`.
 - **The activity pill shows no countdown to the next poll**: pressing Analyse already runs a
   tick at once, so the wait it would show is almost always zero.
+- Folder suggestions (review form) are a custom list instead of a native datalist so they match the dark theme and Tab/Enter accept without leaving the field, like an editor's autocomplete. The "would need to be created" box waits until the list closes, since a half-typed segment isn't a folder to create yet.

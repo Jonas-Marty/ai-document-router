@@ -12,7 +12,7 @@ import { useDateFormat } from "@/hooks/useDateFormat";
 import { useCreateFolderPath, type useFolderContext, useFolderTree } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useSettings } from "@/hooks/useSettings";
-import { parentForSuggestions, tidyFolderPath } from "@/lib/folderPath";
+import { matchFolderSuggestions, parentForSuggestions, tidyFolderPath } from "@/lib/folderPath";
 import {
   FIELD_LABELS,
   NAME_FIELDS,
@@ -26,6 +26,7 @@ import { ApiError } from "@/services/api/errors";
 import type { Document } from "@/services/api/types";
 import { ConfidenceBadge, isLowConfidence } from "./ConfidenceBadge";
 import { ExtractedText } from "./ExtractedText";
+import { FolderPathInput } from "./FolderPathInput";
 import { effectiveName, type ReviewFormValues, rememberPrompts } from "./reviewFormSchema";
 import { SiblingList } from "./SiblingList";
 
@@ -279,9 +280,11 @@ export function ReviewForm({
   const suggestionTree = useFolderTree(parentForSuggestions(folderPath), {
     enabled: folderPath.trim() !== "" && !folderPickerOpen,
   });
-  const suggestions = (suggestionTree.data ?? [])
-    .map((node) => node.path)
-    .filter((path) => path !== tidiedFolderPath);
+  const suggestions = matchFolderSuggestions(folderPath, suggestionTree.data ?? []);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  // While the list shows, the path is still being typed: "Q would be created" is premature
+  // and the box would sit under the list.
+  const suggestionsShowing = suggestionsOpen && suggestions.length > 0;
 
   return (
     <div className="space-y-4">
@@ -438,9 +441,17 @@ export function ReviewForm({
           <>
             <Label htmlFor="review-folder">Target folder</Label>
             <div className="flex gap-2">
-              <Input
+              <FolderPathInput
                 id="review-folder"
-                list="review-folder-suggestions"
+                value={folderPath}
+                suggestions={suggestions}
+                open={suggestionsOpen}
+                onOpenChange={setSuggestionsOpen}
+                onAccept={(path) =>
+                  setValue("folderPath", path, { shouldValidate: true, shouldDirty: true })
+                }
+                // On a phone the list also spans the browse button beside the field.
+                listClassName="-right-13 sm:right-0"
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="/Documents/…"
@@ -469,15 +480,10 @@ export function ReviewForm({
                 <span className="hidden sm:inline">Browse</span>
               </button>
             </div>
-            <datalist id="review-folder-suggestions">
-              {suggestions.map((path) => (
-                <option key={path} value={path} />
-              ))}
-            </datalist>
           </>
         )}
         {folderProblem && <p className="text-sm text-destructive">{folderProblem}</p>}
-        {!folderPickerOpen && missingFolders.length > 0 && (
+        {!folderPickerOpen && !suggestionsShowing && missingFolders.length > 0 && (
           <MissingFolders
             folders={missingFolders}
             onCreated={() => folderContext.refetch()}
