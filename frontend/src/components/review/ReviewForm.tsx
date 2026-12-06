@@ -1,4 +1,4 @@
-import { Check, Info, Lock, PenLine, RotateCcw } from "lucide-react";
+import { Check, FolderOpen, Info, Lock, PenLine, RotateCcw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { FolderPickerBody } from "@/components/folders/FolderPickerBody";
@@ -9,9 +9,10 @@ import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsDesktop } from "@/hooks/useBreakpoint";
 import { useDateFormat } from "@/hooks/useDateFormat";
-import type { useFolderContext } from "@/hooks/useFolders";
+import { useCreateFolderPath, type useFolderContext, useFolderTree } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useSettings } from "@/hooks/useSettings";
+import { parentForSuggestions, tidyFolderPath } from "@/lib/folderPath";
 import {
   FIELD_LABELS,
   NAME_FIELDS,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/naming";
 import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
+import { ApiError } from "@/services/api/errors";
 import type { Document } from "@/services/api/types";
 import { ConfidenceBadge, isLowConfidence } from "./ConfidenceBadge";
 import { ExtractedText } from "./ExtractedText";
@@ -49,6 +51,74 @@ function compileFilenamePattern(pattern: string | null): RegExp | null {
     // purely a frontend hint.
     return null;
   }
+}
+
+/** Why a typed folder can't be used, from the folder check's error. The allowed folders are
+ * named, since a path outside them is usually a mistyped first segment. */
+function folderProblemOf(error: unknown, allowedRoots: string[] | undefined): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === "outside_allowed_roots") {
+    const roots = allowedRoots?.length ? `: ${allowedRoots.join(", ")}` : "";
+    return `This folder is outside the folders you allowed in Settings${roots}.`;
+  }
+  if (error.code === "validation_error") return error.message;
+  return null;
+}
+
+/** The folders a typed path would need, each new level under the one before, and the button
+ * that makes them. Approve waits for this rather than creating them itself, so a typo can't
+ * quietly add a folder. */
+function MissingFolders({
+  folders,
+  onCreated,
+  onBrowse,
+}: {
+  folders: string[];
+  onCreated: () => void;
+  onBrowse: () => void;
+}) {
+  const createPath = useCreateFolderPath();
+  const target = folders.at(-1) ?? "";
+  const first = folders[0] ?? "";
+  const existing = first.slice(0, first.lastIndexOf("/")) || "/";
+  const count = folders.length === 1 ? "1 folder" : `${folders.length} folders`;
+
+  return (
+    <div
+      role="status"
+      className="space-y-2.5 rounded-lg border border-amber-600/30 bg-amber-50 p-3 text-amber-900 dark:border-amber-400/30 dark:bg-amber-950 dark:text-amber-200"
+    >
+      <p className="text-sm font-medium">{count} would need to be created</p>
+      <ul className="space-y-0.5 font-mono text-sm">
+        <li className="text-muted-foreground">{existing}</li>
+        {folders.map((path, depth) => (
+          <li key={path} style={{ paddingLeft: `${depth + 1}rem` }} className="break-all">
+            + {path.slice(path.lastIndexOf("/") + 1)}
+          </li>
+        ))}
+      </ul>
+      {createPath.isError && (
+        <p className="text-sm text-destructive">
+          {createPath.error instanceof ApiError
+            ? createPath.error.message
+            : "Couldn't create the folders."}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          className="min-h-11 sm:min-h-9"
+          disabled={createPath.isPending}
+          onClick={() => createPath.mutate({ path: target }, { onSuccess: onCreated })}
+        >
+          {createPath.isPending ? "Creating…" : `Create ${count}`}
+        </Button>
+        <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={onBrowse}>
+          Browse instead
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /** One of the name's fields (SPEC 7.1a), trimmed on blur like the name itself. */
@@ -160,6 +230,7 @@ export function ReviewForm({
 }: ReviewFormProps) {
   const {
     control,
+    register,
     watch,
     setValue,
     formState: { errors },
@@ -198,6 +269,19 @@ export function ReviewForm({
   );
   const patternMismatch = patternRe !== null && name.length > 0 && !patternRe.test(name);
   const collision = folderContext.data?.filename_collision ?? false;
+
+  // Only what the check says about the path typed now: an answer for an earlier keystroke
+  // would list the wrong folders.
+  const tidiedFolderPath = tidyFolderPath(folderPath);
+  const context = folderContext.data?.path === tidiedFolderPath ? folderContext.data : undefined;
+  const missingFolders = context && !context.exists ? context.missing_folders : [];
+  const folderProblem = folderProblemOf(folderContext.error, settings?.allowed_root_folders);
+  const suggestionTree = useFolderTree(parentForSuggestions(folderPath), {
+    enabled: folderPath.trim() !== "" && !folderPickerOpen,
+  });
+  const suggestions = (suggestionTree.data ?? [])
+    .map((node) => node.path)
+    .filter((path) => path !== tidiedFolderPath);
 
   return (
     <div className="space-y-4">
@@ -353,18 +437,52 @@ export function ReviewForm({
         ) : (
           <>
             <Label htmlFor="review-folder">Target folder</Label>
-            <button
-              ref={changeFolderRef}
-              id="review-folder"
-              type="button"
-              aria-expanded={false}
-              onClick={() => onFolderPickerOpenChange(true)}
-              className="flex w-full min-h-11 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-left font-mono text-sm transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="min-w-0 truncate">{folderPath || "Choose a folder"}</span>
-              <span className="shrink-0 font-sans text-xs text-muted-foreground">Change</span>
-            </button>
+            <div className="flex gap-2">
+              <Input
+                id="review-folder"
+                list="review-folder-suggestions"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="/Documents/…"
+                aria-invalid={folderProblem !== null || errors.folderPath !== undefined}
+                className="min-h-11 font-mono"
+                {...register("folderPath", {
+                  // Pasted paths arrive with back slashes or a trailing slash; show the path
+                  // as it will be filed once the person moves on.
+                  onBlur: (event: React.FocusEvent<HTMLInputElement>) => {
+                    const tidied = tidyFolderPath(event.target.value);
+                    if (tidied !== event.target.value) {
+                      setValue("folderPath", tidied, { shouldValidate: true, shouldDirty: true });
+                    }
+                  },
+                })}
+              />
+              <button
+                ref={changeFolderRef}
+                type="button"
+                aria-expanded={false}
+                aria-label="Browse folders"
+                onClick={() => onFolderPickerOpenChange(true)}
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-input bg-transparent px-3 text-sm font-medium transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <FolderOpen className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Browse</span>
+              </button>
+            </div>
+            <datalist id="review-folder-suggestions">
+              {suggestions.map((path) => (
+                <option key={path} value={path} />
+              ))}
+            </datalist>
           </>
+        )}
+        {folderProblem && <p className="text-sm text-destructive">{folderProblem}</p>}
+        {!folderPickerOpen && missingFolders.length > 0 && (
+          <MissingFolders
+            folders={missingFolders}
+            onCreated={() => folderContext.refetch()}
+            onBrowse={() => onFolderPickerOpenChange(true)}
+          />
         )}
         {errors.folderPath && (
           <p className="text-sm text-destructive">{errors.folderPath.message}</p>

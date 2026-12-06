@@ -1359,9 +1359,18 @@ meaningful. One line of "why" each; not a full ADR log.
 
 - **Toasts show at the top centre**: at the bottom right they sat over the review's action
   bar, and with Undo keeping them up for 10 s they blocked the next Approve.
-
 - **The prompt's folder tree shows names, not full paths**: the repeated prefixes were most of
   the list's tokens (about 60% fewer on a 126-folder tree). A reply that is not a listed folder
   is completed from a unique tail match rather than retried, since a second paid call for
   what is nearly always a dropped prefix costs more than it saves; anything else fails and
   the person files it by hand.
+- **A typed target folder is created on purpose, not by Approve** (SPEC 8.3 4b): Approve
+  waits until the folder exists and the form offers "Create N folders" for the missing
+  levels, as in the mockup Jonas approved. A typo in a typed path would otherwise quietly
+  add a folder. This also applies to a model-suggested folder that doesn't exist yet. Approve
+  still `mkdir_p`s on the server, which stays as a safety net for older clients.
+- **Typed-path suggestions use a native `<datalist>`** fed by the picker's own tree endpoint
+  for the typed path's parent: keyboard and touch selection come for free, with no new
+  component or dependency.
+- **A malformed typed path answers 422 in `/folders/context` and `/folders/path`**, not a
+  500: it arrives a keystroke at a time and is the person's mistake to fix.

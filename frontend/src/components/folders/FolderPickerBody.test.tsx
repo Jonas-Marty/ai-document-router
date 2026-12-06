@@ -275,6 +275,7 @@ describe("FolderPickerBody files panel", () => {
     vi.mocked(apiClient.getFolderFiles).mockResolvedValue({
       path: "/Scans",
       exists: true,
+      missing_folders: [],
       siblings: ["d.pdf", "c.pdf", "b.pdf", "a.pdf"].map((filename) => ({
         filename,
         created_at: null,

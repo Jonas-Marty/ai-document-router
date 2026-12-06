@@ -21,7 +21,14 @@ vi.mock("@/services/api/client", () => ({
 import { apiClient } from "@/services/api/client";
 
 function folderContextOf(path: string): FolderContext {
-  return { path, exists: true, siblings: [], total_file_count: 0, filename_collision: false };
+  return {
+    path,
+    exists: true,
+    missing_folders: [],
+    siblings: [],
+    total_file_count: 0,
+    filename_collision: false,
+  };
 }
 
 function wrapper(queryClient: QueryClient) {

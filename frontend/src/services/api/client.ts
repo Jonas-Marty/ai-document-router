@@ -26,6 +26,7 @@ import type {
   ConfigurationStepName,
   ConfigurationWrite,
   CostReport,
+  CreateFolderPathRequest,
   CreateFolderRequest,
   Credentials,
   Document,
@@ -81,6 +82,7 @@ export interface ApiClient {
   getFolderTree(path?: string): Promise<FolderNode[]>;
   browseFolders(path?: string): Promise<FolderNode[]>;
   createFolder(body: CreateFolderRequest): Promise<FolderNode>;
+  createFolderPath(body: CreateFolderPathRequest): Promise<FolderNode>;
   getFolderContext(path: string, filename?: string): Promise<FolderContext>;
   getFolderFiles(path: string): Promise<FolderContext>;
 
@@ -207,6 +209,10 @@ export class HttpApiClient implements ApiClient {
 
   createFolder(body: CreateFolderRequest): Promise<FolderNode> {
     return this.request<FolderNode>("POST", "/folders", body);
+  }
+
+  createFolderPath(body: CreateFolderPathRequest): Promise<FolderNode> {
+    return this.request<FolderNode>("POST", "/folders/path", body);
   }
 
   getFolderContext(path: string, filename?: string): Promise<FolderContext> {

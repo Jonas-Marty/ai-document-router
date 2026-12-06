@@ -41,6 +41,7 @@ import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useReviewList } from "@/hooks/useReviewList";
 import { useReviewShortcuts } from "@/hooks/useReviewShortcuts";
 import { useUndoFiling } from "@/hooks/useUndoFiling";
+import { tidyFolderPath } from "@/lib/folderPath";
 import { ApiError } from "@/services/api/errors";
 import type { Document, RoutedResponse } from "@/services/api/types";
 
@@ -230,7 +231,9 @@ function DocumentReview({
   const values = methods.watch();
   const folderPath = values.folderPath;
   const name = effectiveName(values, template);
-  const debouncedFolderPath = useDebouncedValue(folderPath, 300);
+  // A typed path is checked as it will be filed: tidied, after a pause in typing.
+  const tidiedFolderPath = tidyFolderPath(folderPath);
+  const debouncedFolderPath = useDebouncedValue(tidiedFolderPath, 300);
   const debouncedFilename = useDebouncedValue(`${name}${document.extension}`, 300);
   const folderContext = useFolderContext(debouncedFolderPath, debouncedFilename);
 
@@ -316,7 +319,14 @@ function DocumentReview({
 
   const isPendingProposal = document.proposal_status === "pending";
   const collision = folderContext.data?.filename_collision ?? false;
-  const canApprove = methods.formState.isValid && !collision;
+  // A folder that doesn't exist is created on purpose, with the form's Create button, so a
+  // typo in a typed path can't quietly make a new folder. Until the check for what is typed
+  // now has answered, the folder isn't known to be there either.
+  const folderReady =
+    debouncedFolderPath === tidiedFolderPath &&
+    folderContext.data?.path === tidiedFolderPath &&
+    folderContext.data.exists;
+  const canApprove = methods.formState.isValid && !collision && folderReady;
 
   // SPEC 8.4: no keyboard shortcuts on mobile at all. Also suppressed while the folder
   // picker is open (its tree has arrow keys and Enter of its own) or the cheat sheet has

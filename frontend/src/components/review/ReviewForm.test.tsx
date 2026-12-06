@@ -95,6 +95,7 @@ function folderContextOf(overrides: Partial<FolderContext> = {}): FolderContext 
   return {
     path: "/Documents/Finance",
     exists: true,
+    missing_folders: [],
     siblings: [],
     total_file_count: 0,
     filename_collision: false,
@@ -154,7 +155,7 @@ describe("ReviewForm", () => {
     expect(screen.getByText(/high confidence/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue("2026.05.18 Test Invoice")).toBeInTheDocument();
     expect(screen.getByText(".pdf")).toBeInTheDocument();
-    expect(screen.getByText("/Documents/Finance")).toBeInTheDocument();
+    expect(screen.getByLabelText("Target folder")).toHaveValue("/Documents/Finance");
   });
 
   it("shows the text filing read, and what read it, only once asked", async () => {
@@ -443,7 +444,7 @@ describe("ReviewForm", () => {
     const user = userEvent.setup();
     render(<Harness document={baseDocument} />);
 
-    await user.click(screen.getByRole("button", { name: "Target folder" }));
+    await user.click(screen.getByRole("button", { name: "Browse folders" }));
 
     const picker = await screen.findByRole("region", { name: "Target folder" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -455,10 +456,8 @@ describe("ReviewForm", () => {
     await user.click(screen.getByRole("button", { name: "Done" }));
 
     expect(screen.queryByRole("region", { name: "Target folder" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Target folder" })).toHaveTextContent(
-      "/Documents/Health",
-    );
-    expect(screen.getByRole("button", { name: "Target folder" })).toHaveFocus();
+    expect(screen.getByLabelText("Target folder")).toHaveValue("/Documents/Health");
+    expect(screen.getByRole("button", { name: "Browse folders" })).toHaveFocus();
   });
 
   describe("document date in the owner's format (SPEC 8.7)", () => {

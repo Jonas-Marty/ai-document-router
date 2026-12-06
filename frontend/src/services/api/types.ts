@@ -237,6 +237,10 @@ export interface CreateFolderRequest {
   name: string;
 }
 
+export interface CreateFolderPathRequest {
+  path: string;
+}
+
 export interface SiblingFile {
   filename: string; // with extension
   created_at: string | null;
@@ -246,6 +250,7 @@ export interface SiblingFile {
 export interface FolderContext {
   path: string;
   exists: boolean;
+  missing_folders: string[]; // what creating it would add, outermost first; [] if it exists
   siblings: SiblingFile[]; // newest first, max 5
   total_file_count: number;
   filename_collision: boolean; // true if the queried filename already exists there

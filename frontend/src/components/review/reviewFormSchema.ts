@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_DATE_FORMAT, isIsoDate } from "@/lib/dateFormat";
+import { tidyFolderPath } from "@/lib/folderPath";
 import {
   assembleName,
   DEFAULT_TEMPLATE,
@@ -145,7 +146,7 @@ export function approveRequestFor(
   asked: { sender: boolean; account: boolean } = { sender: false, account: false },
 ): ApproveRequest {
   const base = {
-    final_folder_path: values.folderPath,
+    final_folder_path: tidyFolderPath(values.folderPath),
     document_date: values.documentDate || null,
   };
   if (values.handWritten) return { ...base, final_name: values.name };

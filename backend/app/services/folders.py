@@ -15,7 +15,7 @@ from app.services import ai, naming
 from app.services.errors import AppError, NotFoundError, ValidationError, WebDAVConflict
 from app.services.paths import assert_within_allowed_roots, is_within, normalize_path
 from app.services.times import from_storage
-from app.services.webdav import WebDavEntry, WebDavService
+from app.services.webdav import WebDavEntry, WebDavService, parent_of
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +89,67 @@ def create(
     return _node_for(webdav, target)
 
 
+def create_path(webdav: WebDavService, app_settings: AppSettings, path: str) -> FolderNode:
+    """Create a typed target folder and whichever of its parents are missing.
+
+    The review form offers this when a path typed into Target folder does not exist yet. Each
+    new segment gets the same name rules as a folder made in the picker, so typing a path is
+    no wider a door than clicking through one.
+    """
+    roots = app_settings.allowed_root_folders
+    if not roots:
+        raise ValidationError("No allowed folders are configured yet — set them in Settings.")
+
+    target = _typed_folder(path, roots)
+    watch_folder = app_settings.watch_folder_path
+    if watch_folder and is_within(normalize_path(watch_folder), target):
+        raise ValidationError("Can't file into the watch folder; it would be picked up again.")
+
+    missing = _missing_folders(webdav, target, roots)
+    if not missing:
+        raise WebDAVConflict(f"{target} already exists.")
+    for folder in missing:
+        segment = folder.rsplit("/", 1)[-1]
+        # The picker trims a new name; a typed path is created as written, so a name with
+        # spaces at its ends is refused rather than created (or used to pad past the limit).
+        if naming.validate_folder_name(segment) != segment:
+            raise ValidationError("Folder names can't start or end with a space.")
+
+    webdav.mkdir_p(target)
+    return _node_for(webdav, target)
+
+
+def _typed_folder(path: str, roots: list[str]) -> str:
+    """A folder path as typed into the review form, inside the allowed roots.
+
+    Typing reaches here a keystroke at a time, so a malformed path (no leading slash, '..')
+    is the person's mistake to fix and answers 422, not a server error.
+    """
+    try:
+        return assert_within_allowed_roots(path, roots)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+def _missing_folders(webdav: WebDavService, folder: str, roots: list[str]) -> list[str]:
+    """The folders that would have to be created for `folder` to exist, outermost first.
+
+    Walks up rather than down: the typed path is usually one or two levels short of an
+    existing folder, so this asks the server a couple of times instead of once per level. It
+    stops at the allowed root, since the WebDAV service refuses to look above one.
+    """
+    stops = {normalize_path(root) for root in roots}
+    missing: list[str] = []
+    current = folder
+    while not webdav.exists(current):
+        missing.append(current)
+        parent = parent_of(current)
+        if parent == current or current in stops:
+            break
+        current = parent
+    return list(reversed(missing))
+
+
 def context(
     webdav: WebDavService,
     app_settings: AppSettings,
@@ -103,7 +164,7 @@ def context(
     naming inconsistency before creating another one.
     """
     roots = app_settings.allowed_root_folders
-    folder = assert_within_allowed_roots(path, roots) if roots else normalize_path(path)
+    folder = _typed_folder(path, roots) if roots else normalize_path(path)
 
     try:
         entries = webdav.list_dir(folder)
@@ -113,6 +174,7 @@ def context(
         return FolderContext(
             path=folder,
             exists=False,
+            missing_folders=_missing_folders(webdav, folder, roots) if roots else [folder],
             siblings=[],
             total_file_count=0,
             filename_collision=False,
@@ -129,6 +191,7 @@ def context(
     return FolderContext(
         path=folder,
         exists=True,
+        missing_folders=[],
         siblings=[
             SiblingFile(
                 filename=entry.name,

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
-import type { CreateFolderRequest } from "@/services/api/types";
+import { ApiError } from "@/services/api/errors";
+import type { CreateFolderPathRequest, CreateFolderRequest } from "@/services/api/types";
 import { queryKeys } from "./queryKeys";
 
 /** One level of the lazy tree (SPEC 8.5). `enabled` defaults to true for the root-level call
@@ -22,6 +23,9 @@ export function useFolderContext(path: string, filename?: string) {
     queryKey: queryKeys.folderContext(path, filename),
     queryFn: () => apiClient.getFolderContext(path, filename),
     enabled: path.length > 0,
+    // A typed path outside the allowed folders, or malformed, is an answer to show at once:
+    // retrying it would only hold back the message while the person waits.
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 3,
   });
 }
 
@@ -44,4 +48,20 @@ export function useCreateFolder() {
       queryClient.invalidateQueries({ queryKey: queryKeys.folderTree() });
     },
   });
+}
+
+/** Creates a typed target folder and any missing parents (the review's "Create N folders"). */
+export function useCreateFolderPath() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateFolderPathRequest) => apiClient.createFolderPath(body),
+    onSuccess: () => {
+      // Every level above the new folder may have changed, and the context now says it exists.
+      queryClient.invalidateQueries({ queryKey: ["folders"] });
+    },
+  });
+}
+
+function isClientError(error: unknown): boolean {
+  return error instanceof ApiError && error.status !== null && error.status < 500;
 }
