@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: PDF pages are an immutable, order-stable
 // 1..numPages range for a document's lifetime -- there is no other identity to key them on.
 import { RotateCw, ZoomIn, ZoomOut } from "lucide-react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Document, Page } from "react-pdf";
 import { ErrorState } from "@/components/shared/ErrorState";
@@ -8,6 +9,8 @@ import { LoadingState } from "@/components/shared/LoadingState";
 import { Button } from "@/components/ui/button";
 import { documentContentUrl } from "@/hooks/useDocument";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import type { FieldMatch, HighlightField } from "@/lib/fieldMatch";
+import { scrollToField, useFieldTextRenderer } from "./fieldHighlightLayer";
 import "./pdfWorker";
 import "react-pdf/dist/Page/TextLayer.css";
 
@@ -22,7 +25,14 @@ export interface DesktopDocumentPaneProps {
   mimeType: string;
   fileSizeBytes: number;
   pageCount: number | null;
+  /** Where the review fields appear, marked on the text layer. */
+  highlights?: readonly FieldMatch[];
+  /** The field being edited: its marks glow, and the first is scrolled into view. */
+  activeField?: HighlightField | null;
+  onPdfLoaded?: (pdf: PDFDocumentProxy) => void;
 }
+
+const NO_MATCHES: readonly FieldMatch[] = [];
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -41,7 +51,19 @@ function isPdf(mimeType: string): boolean {
  * real difference from the mobile viewer's one-page-at-a-time sheet, not just a resize, so
  * this is its own component rather than a breakpoint branch inside DocumentViewer. */
 export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, DesktopDocumentPaneProps>(
-  function DesktopDocumentPane({ documentId, filename, mimeType, fileSizeBytes, pageCount }, ref) {
+  function DesktopDocumentPane(
+    {
+      documentId,
+      filename,
+      mimeType,
+      fileSizeBytes,
+      pageCount,
+      highlights = NO_MATCHES,
+      activeField = null,
+      onPdfLoaded,
+    },
+    ref,
+  ) {
     const url = documentContentUrl(documentId);
     const [numPages, setNumPages] = useState(pageCount ?? 1);
     const [currentPage, setCurrentPage] = useState(1);
@@ -50,6 +72,14 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
     const [loadError, setLoadError] = useState(false);
     const { ref: containerRef, width: containerWidth } = useElementWidth<HTMLDivElement>();
     const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
+    const textRenderer = useFieldTextRenderer(highlights);
+
+    // Focusing a field shows where it is. Only on a change of field: typing in the focused
+    // field must not keep pulling the page back to it.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: see comment above
+    useEffect(() => {
+      if (activeField) scrollToField(containerRef.current, activeField);
+    }, [activeField]);
 
     function scrollToPage(page: number) {
       const clamped = Math.min(Math.max(page, 1), numPages);
@@ -148,14 +178,21 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
             )}
           </div>
         </div>
-        <div ref={containerRef} className="flex-1 overflow-auto bg-muted/20 p-4">
+        <div
+          ref={containerRef}
+          data-active-field={activeField ?? undefined}
+          className="flex-1 overflow-auto bg-muted/20 p-4"
+        >
           {loadError ? (
             <ErrorState message="Couldn't load the file." onRetry={() => setLoadError(false)} />
           ) : isPdf(mimeType) ? (
             <Document
               file={url}
               loading={<LoadingState />}
-              onLoadSuccess={({ numPages: n }) => setNumPages(n)}
+              onLoadSuccess={(pdf) => {
+                setNumPages(pdf.numPages);
+                onPdfLoaded?.(pdf);
+              }}
               onLoadError={() => setLoadError(true)}
             >
               {containerWidth > 0 &&
@@ -174,6 +211,7 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
                       width={containerWidth * scale}
                       rotate={rotation}
                       renderAnnotationLayer={false}
+                      customTextRenderer={textRenderer}
                     />
                   </div>
                 ))}

@@ -128,3 +128,102 @@
     @apply font-sans;
   }
 }
+
+/* Review fields pointed out on the PDF's text layer (lib/fieldMatch.ts). Each field has one
+   colour; the hues also differ in lightness so they stay apart without colour vision. The
+   page is always a white sheet, so these don't change in dark mode. */
+:root {
+  --field-documentDate: 8 145 178;
+  --field-sender: 37 99 235;
+  --field-account: 5 150 105;
+  --field-title: 147 51 234;
+  --field-period: 234 88 12;
+  --field-number: 219 39 119;
+}
+
+.field-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: rgb(var(--hl));
+}
+
+.field-dot[data-field="documentDate"],
+mark[data-fields^="documentDate"] {
+  --hl: var(--field-documentDate);
+}
+.field-dot[data-field="sender"],
+mark[data-fields^="sender"] {
+  --hl: var(--field-sender);
+}
+.field-dot[data-field="account"],
+mark[data-fields^="account"] {
+  --hl: var(--field-account);
+}
+.field-dot[data-field="title"],
+mark[data-fields^="title"] {
+  --hl: var(--field-title);
+}
+.field-dot[data-field="period"],
+mark[data-fields^="period"] {
+  --hl: var(--field-period);
+}
+.field-dot[data-field="number"],
+mark[data-fields^="number"] {
+  --hl: var(--field-number);
+}
+
+.textLayer mark[data-fields] {
+  color: transparent;
+  background: rgb(var(--hl) / 0.14);
+  border-radius: 2px;
+}
+
+/* The focused field glows: a stronger fill, a ring and a halo, with a short pop when it
+   lights up so the eye finds it on a busy page. Text two fields share takes the focused
+   one's colour. */
+[data-active-field="documentDate"] .textLayer mark[data-fields~="documentDate"],
+[data-active-field="sender"] .textLayer mark[data-fields~="sender"],
+[data-active-field="account"] .textLayer mark[data-fields~="account"],
+[data-active-field="title"] .textLayer mark[data-fields~="title"],
+[data-active-field="period"] .textLayer mark[data-fields~="period"],
+[data-active-field="number"] .textLayer mark[data-fields~="number"] {
+  --hl: var(--active-hl);
+  display: inline-block;
+  background: rgb(var(--hl) / 0.3);
+  box-shadow:
+    0 0 0 1.5px rgb(var(--hl)),
+    0 0 12px 3px rgb(var(--hl) / 0.55);
+  animation: var(--field-pop);
+}
+[data-active-field="documentDate"] {
+  --active-hl: var(--field-documentDate);
+}
+[data-active-field="sender"] {
+  --active-hl: var(--field-sender);
+}
+[data-active-field="account"] {
+  --active-hl: var(--field-account);
+}
+[data-active-field="title"] {
+  --active-hl: var(--field-title);
+}
+[data-active-field="period"] {
+  --active-hl: var(--field-period);
+}
+[data-active-field="number"] {
+  --active-hl: var(--field-number);
+}
+
+@keyframes field-pop {
+  35% {
+    transform: scale(1.07);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --field-pop: field-pop 0.6s ease-out;
+  }
+}

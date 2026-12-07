@@ -1,5 +1,6 @@
 import { FileText, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useRef, useState } from "react";
 import { Document, Page } from "react-pdf";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { LoadingState } from "@/components/shared/LoadingState";
@@ -7,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { documentContentUrl } from "@/hooks/useDocument";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { type FieldMatch, HIGHLIGHT_FIELDS, type HighlightField } from "@/lib/fieldMatch";
 import { cn } from "@/lib/utils";
+import { HIGHLIGHT_LABELS, scrollToField, useFieldTextRenderer } from "./fieldHighlightLayer";
 import "./pdfWorker";
 import "react-pdf/dist/Page/TextLayer.css";
 
@@ -17,7 +20,14 @@ export interface DocumentViewerProps {
   mimeType: string;
   fileSizeBytes: number;
   pageCount: number | null;
+  /** Where the review fields appear, marked on the text layer. */
+  highlights?: readonly FieldMatch[];
+  /** Which filled-in fields were found; null when that isn't known. */
+  found?: Partial<Record<HighlightField, boolean>> | null;
+  onPdfLoaded?: (pdf: PDFDocumentProxy) => void;
 }
+
+const NO_MATCHES: readonly FieldMatch[] = [];
 
 const SWIPE_THRESHOLD_PX = 50;
 
@@ -52,7 +62,7 @@ export function DocumentViewer(props: DocumentViewerProps) {
 }
 
 function CompactCard(props: DocumentViewerProps & { onOpen: () => void }) {
-  const { documentId, filename, fileSizeBytes, pageCount, mimeType, onOpen } = props;
+  const { documentId, filename, fileSizeBytes, pageCount, mimeType, onOpen, onPdfLoaded } = props;
   const url = documentContentUrl(documentId);
 
   return (
@@ -67,6 +77,7 @@ function CompactCard(props: DocumentViewerProps & { onOpen: () => void }) {
             file={url}
             loading={<FileText className="size-6 text-muted-foreground" />}
             error={<FileText className="size-6 text-muted-foreground" />}
+            onLoadSuccess={onPdfLoaded}
           >
             <Page pageNumber={1} width={64} renderTextLayer={false} renderAnnotationLayer={false} />
           </Document>
@@ -86,7 +97,8 @@ function CompactCard(props: DocumentViewerProps & { onOpen: () => void }) {
 }
 
 function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) {
-  const { documentId, filename, mimeType, pageCount, onClose } = props;
+  const { documentId, filename, mimeType, pageCount, onClose, found } = props;
+  const highlights = props.highlights ?? NO_MATCHES;
   const url = documentContentUrl(documentId);
   const [page, setPage] = useState(1);
   const [numPages, setNumPages] = useState(pageCount ?? 1);
@@ -95,6 +107,28 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
   const [loadError, setLoadError] = useState(false);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const { ref: containerRef, width: containerWidth } = useElementWidth<HTMLDivElement>();
+  // The form is hidden under this sheet, so the fields are picked here instead.
+  const [activeField, setActiveField] = useState<HighlightField | null>(null);
+  // Set by a tap that turned the page: scroll once the new page's text layer is drawn.
+  const scrollPending = useRef(false);
+  const textRenderer = useFieldTextRenderer(highlights);
+  const chips = HIGHLIGHT_FIELDS.filter((field) => found?.[field] !== undefined);
+
+  function showField(field: HighlightField) {
+    if (activeField === field) {
+      setActiveField(null);
+      return;
+    }
+    setActiveField(field);
+    const first = highlights.find((match) => match.field === field);
+    if (!first) return;
+    if (first.page + 1 === page) {
+      scrollToField(containerRef.current, field);
+    } else {
+      scrollPending.current = true;
+      setPage(first.page + 1);
+    }
+  }
 
   function goToPage(next: number) {
     setPage(Math.min(Math.max(next, 1), numPages));
@@ -160,6 +194,7 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
       </div>
       <div
         ref={containerRef}
+        data-active-field={activeField ?? undefined}
         className="flex flex-1 items-center justify-center overflow-auto p-4"
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
@@ -179,6 +214,13 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
                 width={containerWidth * scale}
                 rotate={rotation}
                 renderAnnotationLayer={false}
+                customTextRenderer={textRenderer}
+                onRenderTextLayerSuccess={() => {
+                  if (scrollPending.current && activeField) {
+                    scrollPending.current = false;
+                    scrollToField(containerRef.current, activeField);
+                  }
+                }}
               />
             )}
           </Document>
@@ -192,6 +234,39 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
           />
         )}
       </div>
+      {isPdf(mimeType) && chips.length > 0 && (
+        <div className="border-t border-border px-3 pt-2.5 pb-1">
+          <p className="mb-2 text-xs text-muted-foreground">Show on page</p>
+          <div className="flex flex-wrap gap-1.5">
+            {chips.map((field) =>
+              found?.[field] ? (
+                <button
+                  key={field}
+                  type="button"
+                  aria-pressed={activeField === field}
+                  onClick={() => showField(field)}
+                  className={cn(
+                    "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium",
+                    activeField === field
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border bg-background",
+                  )}
+                >
+                  <span className="field-dot" data-field={field} aria-hidden="true" />
+                  {HIGHLIGHT_LABELS[field]}
+                </button>
+              ) : (
+                <span
+                  key={field}
+                  className="inline-flex min-h-11 items-center rounded-full border border-dashed border-border px-3 text-sm text-muted-foreground"
+                >
+                  {HIGHLIGHT_LABELS[field]} · not on page
+                </span>
+              ),
+            )}
+          </div>
+        </div>
+      )}
       {isPdf(mimeType) && numPages > 1 && (
         <div className="flex items-center justify-center gap-3 border-t border-border p-2 text-sm">
           <Button

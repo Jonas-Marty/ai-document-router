@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ListChecks } from "lucide-react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { useNavigate, useParams } from "react-router-dom";
@@ -36,14 +37,24 @@ import {
   useSkipDocument,
   useTrashDocument,
 } from "@/hooks/useDocument";
+import { useFieldHighlights, usePdfText } from "@/hooks/useFieldHighlights";
 import { useFolderContext } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useReviewList } from "@/hooks/useReviewList";
 import { useReviewShortcuts } from "@/hooks/useReviewShortcuts";
 import { useUndoFiling } from "@/hooks/useUndoFiling";
+import { HIGHLIGHT_FIELDS, type HighlightField } from "@/lib/fieldMatch";
 import { tidyFolderPath } from "@/lib/folderPath";
 import { ApiError } from "@/services/api/errors";
 import type { Document, RoutedResponse } from "@/services/api/types";
+
+/** The review field an element edits, by the ids ReviewForm gives its inputs. */
+function highlightFieldOf(element: EventTarget): HighlightField | null {
+  if (!(element instanceof HTMLElement)) return null;
+  if (element.id === "review-document-date") return "documentDate";
+  const field = element.id.replace(/^review-/, "");
+  return HIGHLIGHT_FIELDS.find((key) => key === field) ?? null;
+}
 
 function isOpen(document: Document): boolean {
   return document.status === "pending" || document.status === "skipped";
@@ -203,6 +214,8 @@ function DocumentReview({
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const viewerRef = useRef<DesktopDocumentPaneHandle>(null);
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [activeField, setActiveField] = useState<HighlightField | null>(null);
 
   const template = useKnowledge().data?.name_template;
   const knownSenders = useKnownSenders().data;
@@ -229,6 +242,8 @@ function DocumentReview({
   }, [document.proposal_status]);
 
   const values = methods.watch();
+  const pdfText = usePdfText(document.id, document.ocr_status, pdf);
+  const highlights = useFieldHighlights(pdfText.data, values, knownSenders);
   const folderPath = values.folderPath;
   const name = effectiveName(values, template);
   // A typed path is checked as it will be filed: tidied, after a pause in typing.
@@ -344,6 +359,7 @@ function DocumentReview({
   const form = !isPendingProposal && (
     <FormProvider {...methods}>
       <ReviewForm
+        fieldsFound={highlights.found}
         document={document}
         folderContext={folderContext}
         folderPickerOpen={pickerOpen}
@@ -409,11 +425,18 @@ function DocumentReview({
               mimeType={document.mime_type}
               fileSizeBytes={document.file_size_bytes}
               pageCount={document.page_count}
+              highlights={highlights.matches}
+              activeField={activeField}
+              onPdfLoaded={setPdf}
             />
           }
           right={
             <div className="flex h-full flex-col">
-              <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <div
+                className="flex-1 space-y-4 overflow-y-auto p-4"
+                onFocusCapture={(e) => setActiveField(highlightFieldOf(e.target))}
+                onBlurCapture={() => setActiveField(null)}
+              >
                 {isPendingProposal ? pendingSkeleton : form}
               </div>
               {actionBar}
@@ -434,6 +457,9 @@ function DocumentReview({
           mimeType={document.mime_type}
           fileSizeBytes={document.file_size_bytes}
           pageCount={document.page_count}
+          highlights={highlights.matches}
+          found={highlights.found}
+          onPdfLoaded={setPdf}
         />
         {isPendingProposal ? pendingSkeleton : form}
       </div>

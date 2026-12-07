@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
@@ -11,9 +12,17 @@ vi.mock("react-pdf", () => ({
     onLoadSuccess,
   }: {
     children?: React.ReactNode;
-    onLoadSuccess?: (doc: { numPages: number }) => void;
+    onLoadSuccess?: (doc: unknown) => void;
   }) => {
-    onLoadSuccess?.({ numPages: 1 });
+    // Once, after mounting, as react-pdf does once the file has loaded. Called during render
+    // instead, a parent that keeps the loaded document in state would render forever.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a load happens once per mount
+    useEffect(() => {
+      onLoadSuccess?.({
+        numPages: 1,
+        getPage: async () => ({ getTextContent: async () => ({ items: [] }) }),
+      });
+    }, []);
     return <div data-testid="pdf-document">{children}</div>;
   },
   Page: ({ pageNumber }: { pageNumber: number }) => (
