@@ -21,13 +21,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       issues: read
       id-token: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 1
 
@@ -36,10 +36,23 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
-          plugins: 'code-review@claude-code-plugins'
-          prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
-          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://code.claude.com/docs/en/cli-reference for available options
+          # A direct prompt instead of the code-review plugin: the plugin is built for the
+          # interactive CLI and exits early in CI without posting anything.
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
 
+            Review this pull request. Read CLAUDE.md first: its conventions and the rules marked
+            "not negotiable" are what this repository is held to. SPEC.md is the source of truth
+            for behaviour.
+
+            Get the change with `gh pr view` and `gh pr diff`, and read the surrounding code where
+            the diff alone is not enough. Look for correctness bugs, broken CLAUDE.md rules
+            (WebDAV deletes or overwrites, unvalidated paths, queries not scoped by user_id,
+            credentials reaching the frontend), security issues, and missing tests.
+
+            Post each concrete finding as an inline comment on the line it concerns. Then post one
+            short summary with `gh pr comment`, even when there are no findings, so every run
+            leaves a visible result. Skip praise and style nits that Ruff or Biome would catch.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Read,Grep,Glob"
