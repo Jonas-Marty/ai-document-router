@@ -100,6 +100,7 @@ function doc(id: string, suggestedName: string, overrides: Partial<Document> = {
     reading: null,
     analysed_at: null,
     last_filed: null,
+    same_file_as: null,
     ...overrides,
   };
 }

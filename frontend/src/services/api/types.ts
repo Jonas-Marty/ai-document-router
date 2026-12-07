@@ -62,6 +62,16 @@ export interface Document {
   // How it was filed before it was put back for review; the form reopens on this rather
   // than on the proposal. null unless that filing is newer than the proposal (6.4).
   last_filed: LastFiled | null;
+  // An earlier document with exactly these bytes; its proposal was reused if it had one.
+  same_file_as: SameFile | null;
+}
+
+export interface SameFile {
+  id: string;
+  original_filename: string;
+  status: DocumentStatus; // where that one is now: filed, trashed, or still in the inbox
+  path: string;
+  discovered_at: string; // ISO 8601 with UTC offset
 }
 
 export interface LastFiled {

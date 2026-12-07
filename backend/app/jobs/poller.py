@@ -27,7 +27,7 @@ from app.models import (
     OcrStatus,
     ProposalStatus,
 )
-from app.services import analysis, audit, extraction, lab, metrics, searchable
+from app.services import analysis, audit, documents, extraction, lab, metrics, searchable
 from app.services import settings as settings_service
 from app.services.documents import QUEUED_STATUSES
 from app.services.errors import AppError
@@ -304,6 +304,9 @@ def _record(
         logger.info("Skipping %s: same content as %s.", entry.path, duplicate.webdav_path)
         return None
 
+    # Looked up before the new row exists, so it cannot find itself.
+    earlier = documents.earlier_copy(session, user_id, extracted.content_hash)
+
     now = utc_now()
     document = Document(
         user_id=user_id,
@@ -313,6 +316,7 @@ def _record(
         file_size_bytes=extracted.file_size_bytes,
         page_count=extracted.page_count,
         content_hash=extracted.content_hash,
+        original_hash=extracted.content_hash,
         scanned_at=to_storage(entry.modified or now),
         discovered_at=to_storage(now),
         status=DocumentStatus.pending,
@@ -329,17 +333,29 @@ def _record(
             document.ocr_status = OcrStatus.pending
 
     session.add(document)
+    reused = earlier is not None and documents.reuse_analysis(session, document, earlier)
+    if earlier is not None:
+        logger.info(
+            "%s has the same content as %s%s.",
+            entry.path,
+            earlier.webdav_path,
+            "; reused its analysis" if reused else "",
+        )
     audit.record(
         session,
         AuditAction.document_ingested,
         actor=SYSTEM,
         document_id=document.id,
-        summary=f"Found {entry.name} in the watch folder",
+        summary=f"Found {entry.name} in the watch folder"
+        + (f", the same file as {earlier.original_filename}" if earlier else "")
+        + ("; reused its analysis" if reused else ""),
         details={
             "path": entry.path,
             "size_bytes": extracted.file_size_bytes,
             "page_count": extracted.page_count,
             "text_error": extracted.text_error,
+            "same_file_as": earlier.id if earlier else None,
+            "reused_analysis": reused,
         },
     )
     session.commit()

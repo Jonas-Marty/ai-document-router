@@ -1380,3 +1380,9 @@ meaningful. One line of "why" each; not a full ADR log.
   table syntax at about 80% of each example's tokens. The same scan filed twice is one
   example (keyed on the normalised full text, not the content hash, since a re-scan has other
   bytes), and an approval without fields is not an example: it showed an empty "Fields:".
+- A file with the same bytes as an earlier document reuses that document's proposal instead
+  of calling the model, and the review shows where the earlier copy went. Matched on the hash
+  the poller found it with as well as the current one, since filing a searchable copy
+  replaces `content_hash`. Documents from before `original_hash` existed match only on
+  `content_hash`. Hashes stay in the app's database: Nextcloud's `oc:checksums` is only set
+  when the uploader sent one, and nothing about this is sent to the server.

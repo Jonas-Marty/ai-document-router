@@ -138,6 +138,11 @@ class Document(SQLModel, table=True):
     file_size_bytes: int
     page_count: int | None = None
     content_hash: str
+    # The hash of the bytes as the poller found them. content_hash follows the file when a
+    # text layer is grafted on at approve (router.py); this one stays, so the same scan
+    # dropped in again is still recognised as already analysed. None on documents ingested
+    # before it was kept: for those content_hash is all there is.
+    original_hash: str | None = None
     scanned_at: datetime
     discovered_at: datetime
     status: DocumentStatus = DocumentStatus.pending
@@ -164,6 +169,9 @@ class Document(SQLModel, table=True):
     # When the latest analysis finished, successfully or not. A failed one has no proposal
     # to carry a time, so it lives here.
     analysed_at: datetime | None = None
+    # The earlier document with these exact bytes, found when this one was ingested; its
+    # analysis was reused rather than paid for again. Not a foreign key, like reading_id.
+    same_file_as_id: str | None = None
 
 
 class Proposal(SQLModel, table=True):
