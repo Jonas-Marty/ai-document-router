@@ -292,6 +292,72 @@ class TestForPrompt:
         assert "Gönnerschaft" in text
         assert "Testablage" not in text
 
+    def test_a_document_filed_twice_is_one_example_the_newer_one(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        receipt = "K13 MIGROS Genossenschaft Migros Zürich MM Glarus"
+        filed_before(
+            session,
+            "first",
+            receipt,
+            {"sender": "Migros", "title": "Kundenbeleg"},
+            processed_at=datetime(2026, 1, 1),
+        )
+        filed_before(
+            session,
+            "again",
+            f"{receipt}\n",
+            {"sender": "Migros", "title": "Quittung K13"},
+            processed_at=datetime(2026, 2, 1),
+        )
+
+        text = knowledge.for_prompt(session, app_settings, "Coop", 8).text
+
+        assert text.count("K13 MIGROS") == 1
+        assert "title Quittung K13" in text
+        assert "Kundenbeleg" not in text
+
+    def test_duplicates_do_not_use_up_the_budget(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        for day in (1, 2, 3):
+            filed_before(
+                session,
+                f"copy{day}",
+                "Same scan",
+                {"sender": "Rega", "title": "Copy"},
+                processed_at=datetime(2026, 1, day + 1),
+            )
+        filed_before(session, "other", "Other scan", {"sender": "Rega", "title": "Other"})
+
+        text = knowledge.for_prompt(session, app_settings, "x", 2).text
+
+        assert "title Copy" in text
+        assert "title Other" in text
+
+    def test_an_example_without_fields_is_left_out(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        filed_before(session, "empty", "Armee Rechnung", {"sender": "", "title": ""})
+
+        archive = knowledge.for_prompt(session, app_settings, "Armee", 8)
+
+        assert not archive.has_examples
+
+    def test_the_excerpt_drops_markdown_and_ends_on_a_word(self) -> None:
+        reading = (
+            "K8 # coop Schwanden | Artikel | Menge | | :--- | :---: | "
+            "| **Coca Zero 6x1.5L** | 1 | ~~14.35~~ | " + "Artikel " * 30
+        )
+
+        excerpt = knowledge.example_excerpt(reading)
+
+        assert excerpt.startswith("K8 coop Schwanden Artikel Menge Coca Zero 6x1.5L 1 14.35")
+        assert not set("|#*~") & set(excerpt)
+        assert ":---" not in excerpt
+        assert len(excerpt) <= knowledge.EXAMPLE_TEXT_CHARS
+        assert excerpt.endswith("Artikel")
+
     def test_holds_the_filing_rules(self, session: Session, app_settings: AppSettings) -> None:
         app_settings.filing_rules = "Insurance goes under /Versicherung."
 
