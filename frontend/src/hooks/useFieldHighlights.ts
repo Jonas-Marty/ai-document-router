@@ -15,9 +15,9 @@ import { queryKeys } from "./queryKeys";
 
 /** Every page's text items, as the text layer will show them. Read from the PDF the viewer
  * already loaded, so the file isn't fetched twice. */
-export function usePdfText(documentId: string, version: string, pdf: PDFDocumentProxy | null) {
+export function usePdfText(documentId: string, pdf: PDFDocumentProxy | null) {
   return useQuery({
-    queryKey: queryKeys.pdfText(documentId, version),
+    queryKey: queryKeys.pdfText(documentId, pdf?.fingerprints[0] ?? ""),
     enabled: pdf !== null,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async (): Promise<PageTextItem[][]> => {

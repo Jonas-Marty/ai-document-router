@@ -20,6 +20,7 @@ vi.mock("react-pdf", () => ({
     useEffect(() => {
       onLoadSuccess?.({
         numPages: 1,
+        fingerprints: ["test"],
         getPage: async () => ({ getTextContent: async () => ({ items: [] }) }),
       });
     }, []);

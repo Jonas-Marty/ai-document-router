@@ -242,7 +242,7 @@ function DocumentReview({
   }, [document.proposal_status]);
 
   const values = methods.watch();
-  const pdfText = usePdfText(document.id, document.ocr_status, pdf);
+  const pdfText = usePdfText(document.id, pdf);
   const highlights = useFieldHighlights(pdfText.data, values, knownSenders);
   const folderPath = values.folderPath;
   const name = effectiveName(values, template);
