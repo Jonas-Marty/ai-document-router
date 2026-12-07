@@ -12,7 +12,10 @@ export const queryKeys = {
   folderFiles: (path: string) => ["folders", "files", path] as const,
   // Prefix of every Inbox page, for invalidating them all after anything moves a document.
   inbox: ["inbox"] as const,
-  inboxPage: (params: InboxQuery) => ["inbox", params] as const,
+  // Prefix of the paged Inbox lists alone. Patching cached pages must use this, not `inbox`:
+  // the activity query below also lives under `inbox` and is not a page.
+  inboxPages: ["inbox", "pages"] as const,
+  inboxPage: (params: InboxQuery) => ["inbox", "pages", params] as const,
   // Under inbox, so pressing Analyse refetches it at once.
   inboxActivity: ["inbox", "activity"] as const,
   audit: (category?: string) => ["audit", "events", category ?? "all"] as const,

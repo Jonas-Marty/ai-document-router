@@ -37,7 +37,7 @@ export function documentContentUrl(id: string): string {
  * gone at once, not after the next refetch, so every cached Inbox page is patched; the
  * invalidation that follows reconciles counts and order with the server. */
 function dropFromInbox(queryClient: QueryClient, id: string) {
-  queryClient.setQueriesData<InfiniteData<InboxPage>>({ queryKey: queryKeys.inbox }, (old) => {
+  queryClient.setQueriesData<InfiniteData<InboxPage>>({ queryKey: queryKeys.inboxPages }, (old) => {
     if (!old?.pages.some((page) => page.items.some((card) => card.id === id))) return old;
     return {
       ...old,
