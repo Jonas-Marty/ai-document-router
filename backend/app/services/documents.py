@@ -1,6 +1,6 @@
 """Reading documents and asking for a fresh analysis."""
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, or_, select
 
 from app.models import (
     AiConfiguration,
@@ -20,11 +20,13 @@ from app.schemas import (
     DocumentReadingRead,
     LastFiledRead,
     NameFieldsBody,
+    SameFileRead,
 )
 from app.services import ai, audit, configurations, naming, progress, searchable
 from app.services.audit import Actor
 from app.services.errors import NotFoundError
 from app.services.extraction import extension_of
+from app.services.times import to_storage, utc_now
 
 QUEUED_STATUSES = (DocumentStatus.pending, DocumentStatus.skipped)
 
@@ -113,6 +115,67 @@ def last_filed(session: Session, document: Document) -> LastFiledRead | None:
     )
 
 
+def earlier_copy(session: Session, user_id: str, content_hash: str) -> Document | None:
+    """The document these exact bytes were found as before, if any.
+
+    Matched on the hash it was found with as well as the current one: a scan filed with a
+    grafted text layer has a new content_hash, but the scanner's original may be dropped in
+    again. One with a proposal is preferred, since that is what can be reused; among those,
+    the most recent. Only the owner's documents, ever (SPEC 6.5).
+    """
+    candidates = session.exec(
+        select(Document).where(
+            Document.user_id == user_id,
+            or_(Document.original_hash == content_hash, Document.content_hash == content_hash),
+        )
+    ).all()
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda d: (d.proposal_status is ProposalStatus.ready, d.discovered_at),
+    )
+
+
+def reuse_analysis(session: Session, document: Document, earlier: Document) -> bool:
+    """Give a newly found document the proposal of an earlier one with the same bytes.
+
+    The model would read the same pages and be asked the same question, so it is not asked
+    again; Re-analyse is still there for a different answer. The copy is new, dated now, so
+    it is this document's own from here on. Returns whether a proposal was copied.
+    """
+    document.same_file_as_id = earlier.id
+    source = session.exec(select(Proposal).where(Proposal.document_id == earlier.id)).first()
+    if source is None or earlier.proposal_status is not ProposalStatus.ready:
+        return False
+    now = to_storage(utc_now())
+    session.add(
+        Proposal.model_validate(
+            source.model_dump(exclude={"id", "document_id", "created_at"})
+            | {"document_id": document.id, "created_at": now}
+        )
+    )
+    document.proposal_status = ProposalStatus.ready
+    document.proposal_error = None
+    document.analysed_at = now
+    return True
+
+
+def same_file_as(session: Session, document: Document) -> SameFileRead | None:
+    if document.same_file_as_id is None:
+        return None
+    earlier = session.get(Document, document.same_file_as_id)
+    if earlier is None or earlier.user_id != document.user_id:
+        return None
+    return SameFileRead(
+        id=earlier.id,
+        original_filename=earlier.original_filename,
+        status=earlier.status,
+        path=earlier.webdav_path,
+        discovered_at=earlier.discovered_at,
+    )
+
+
 def to_read_schema(session: Session, document: Document) -> DocumentRead:
     reading = session.get(Reading, document.reading_id) if document.reading_id else None
     picked = (
@@ -127,6 +190,7 @@ def to_read_schema(session: Session, document: Document) -> DocumentRead:
         reading=DocumentReadingRead(label=reading.label, text=reading.text) if reading else None,
         configuration_name=picked.name if picked and picked.user_id == document.user_id else None,
         last_filed=last_filed(session, document),
+        same_file_as=same_file_as(session, document),
     )
 
 

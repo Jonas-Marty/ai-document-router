@@ -125,6 +125,8 @@ ai-document-router/
 | `file_size_bytes` | int | |
 | `page_count` | int \| null | null for images |
 | `content_hash` | str | sha256 of bytes; dedupe guard for the poller |
+| `original_hash` | str \| null | sha256 of the bytes as the poller found them; unlike `content_hash` it is not replaced when a searchable copy is filed (6.4). Null on documents from before it was kept |
+| `same_file_as_id` | str \| null | an earlier document of the same user with the same bytes, found at ingest; not a foreign key |
 | `scanned_at` | datetime | WebDAV last-modified |
 | `discovered_at` | datetime | when the poller first saw it |
 | `status` | enum | `pending` \| `skipped` \| `moved` \| `trashed` \| `failed` \| `dismissed` (out of the queue, file untouched — 6.4c) |
@@ -992,6 +994,11 @@ back and logged, and the next user's pass runs regardless.
    duplicate when an open document with the same `content_hash` waits **in the watch
    folder**; one waiting in a former watch folder does not count (6.4c). A file whose path
    belongs to a `dismissed` document reopens it (`pending`, proposal kept) instead.
+   A new document whose bytes match an earlier document of the same user (its `content_hash`
+   or `original_hash`) records it in `same_file_as_id`, preferring one with a ready proposal,
+   then the most recent. That proposal is copied, dated now, and the document is `ready`
+   straight away: no model is called, whether or not `auto_analyse` is on. Re-analyse still
+   asks the model. Hashes stay in the app; nothing is sent to or asked of the WebDAV server.
 2. For each queued document with `ocr_status=pending`, produce a searchable copy (6.2a).
 3. For each document with `proposal_status=pending` — only those with `analysis_requested` while
    the user's `auto_analyse` is off — run its configuration's reading and
@@ -1575,6 +1582,11 @@ A **hand-written name** replaces the fields: approve sends `final_name` instead 
 `>= 0.85` "High" (green) · `0.60–0.84` "Medium" (amber) · `< 0.60` "Low" (red). Below 0.60
 also show a one-line banner: "Low confidence — check the folder and date." Confidence never
 changes app behaviour. There is no auto-approval at any threshold.
+
+A document with `same_file_as` shows a one-line amber note above the name: "Same file as one
+found on <date>, filed as <path>." (or "which went to the trash", "which is still in the inbox",
+"which was set aside", "whose filing failed"). Nothing is decided for the person; Trash is
+the usual answer.
 
 ---
 

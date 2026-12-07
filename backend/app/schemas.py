@@ -105,6 +105,8 @@ class DocumentRead(BaseModel):
     # How it was filed before it was put back for review (SPEC 6.4), so the form reopens on
     # that rather than on the AI's proposal. None unless that filing is newer than the proposal.
     last_filed: "LastFiledRead | None" = None
+    # An earlier document with exactly these bytes, whose analysis this one reused.
+    same_file_as: "SameFileRead | None" = None
 
     @field_serializer("scanned_at")
     def _serialize_scanned_at(self, value: datetime) -> str:
@@ -128,9 +130,11 @@ class DocumentRead(BaseModel):
         reading: "DocumentReadingRead | None" = None,
         configuration_name: str | None = None,
         last_filed: "LastFiledRead | None" = None,
+        same_file_as: "SameFileRead | None" = None,
     ) -> "DocumentRead":
         return cls(
             last_filed=last_filed,
+            same_file_as=same_file_as,
             analysis_stage=analysis_stage,
             id=document.id,
             original_filename=document.original_filename,
@@ -164,6 +168,19 @@ class LastFiledRead(BaseModel):
     final_name: str
     # The fields it was built from; None for a hand-written name.
     name_fields: "NameFieldsBody | None"
+
+
+class SameFileRead(BaseModel):
+    id: str
+    original_filename: str
+    # Where that document is now: where it was filed, the trash, or still the inbox.
+    status: DocumentStatus
+    path: str
+    discovered_at: datetime
+
+    @field_serializer("discovered_at")
+    def _serialize_discovered_at(self, value: datetime) -> str:
+        return from_storage(value).isoformat()
 
 
 class DocumentReadingRead(BaseModel):

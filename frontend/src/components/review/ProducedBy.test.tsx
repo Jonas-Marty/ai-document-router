@@ -42,6 +42,7 @@ const DOCUMENT: Document = {
   reading: null,
   analysed_at: null,
   last_filed: null,
+  same_file_as: null,
 };
 
 function renderBlock(document: Document) {

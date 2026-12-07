@@ -62,6 +62,7 @@ const baseDocument: Document = {
   reading: null,
   analysed_at: null,
   last_filed: null,
+  same_file_as: null,
 };
 
 const fieldDocument: Document = {
@@ -273,6 +274,33 @@ describe("ReviewForm", () => {
     );
 
     expect(screen.getByText(/This PDF is encrypted, so it can't be OCR'd\./)).toBeInTheDocument();
+  });
+
+  it("says where the same file went before, and nothing for an ordinary document", async () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    const { rerender } = render(
+      <Harness
+        document={{
+          ...baseDocument,
+          same_file_as: {
+            id: "doc-0",
+            original_filename: "scan-old.pdf",
+            status: "moved",
+            path: "/Documents/Bank/2026-11 Statement.pdf",
+            discovered_at: "2026-12-04T08:00:00Z",
+          },
+        }}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/filed as \/Documents\/Bank\/2026-11 Statement\.pdf/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/Same file as one found on 2026-12-04/);
+
+    rerender(<Harness document={baseDocument} />);
+    expect(screen.queryByText(/Same file as/)).not.toBeInTheDocument();
   });
 
   describe("name fields (SPEC 7.1a)", () => {

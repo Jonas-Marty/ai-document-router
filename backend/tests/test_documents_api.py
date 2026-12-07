@@ -82,6 +82,40 @@ class TestOwnership:
         assert client.get("/api/v1/inbox").json()["items"] == []
 
 
+class TestSameFile:
+    def test_names_the_earlier_document_with_the_same_bytes(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            earlier = make_document("old.pdf", status=DocumentStatus.moved)
+            earlier.webdav_path = "/Documents/Bank/2026-11 Statement.pdf"
+            session.add(earlier)
+            session.commit()
+            document = make_document("again.pdf")
+            document.same_file_as_id = earlier.id
+            session.add(document)
+            session.commit()
+            document_id = document.id
+            earlier_id = earlier.id
+
+        item = client.get(f"/api/v1/documents/{document_id}").json()
+
+        assert item["same_file_as"] == {
+            "id": earlier_id,
+            "original_filename": "old.pdf",
+            "status": "moved",
+            "path": "/Documents/Bank/2026-11 Statement.pdf",
+            "discovered_at": "2026-08-21T09:05:00+00:00",
+        }
+
+    def test_is_null_for_an_ordinary_document(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            document = make_document("scan.pdf")
+            session.add(document)
+            session.commit()
+            document_id = document.id
+
+        assert client.get(f"/api/v1/documents/{document_id}").json()["same_file_as"] is None
+
+
 class TestProposalShape:
     def test_returns_the_document_with_its_proposal(self, client: TestClient) -> None:
         with Session(db.engine) as session:

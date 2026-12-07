@@ -29,6 +29,7 @@ from app.models import (
     ProposalStatus,
 )
 from app.services import ai, analysis
+from app.services.extraction import sha256
 from app.services.times import utc_now
 from app.services.webdav import WebDavEntry
 
@@ -214,6 +215,124 @@ class TestIngest:
         assert len(added) == 1
         paths = {document.webdav_path for document in session.exec(select(Document)).all()}
         assert paths == {"/Test-Inbox/scan.pdf", "/Scans/scan.pdf"}
+
+    def _filed_earlier(self, session: Session, body: bytes, *, user_id: str = OWNER) -> Document:
+        """A document analysed and filed before, the way it looks once it has left the queue."""
+        earlier = Document(
+            user_id=user_id,
+            webdav_path="/Documents/Bank/2026-11 Statement.pdf",
+            original_filename="scan-old.pdf",
+            mime_type="application/pdf",
+            file_size_bytes=len(body),
+            content_hash=sha256(body),
+            original_hash=sha256(body),
+            scanned_at=utc_now(),
+            discovered_at=utc_now() - timedelta(days=3),
+            status=DocumentStatus.moved,
+            proposal_status=ProposalStatus.ready,
+        )
+        session.add(earlier)
+        session.add(
+            Proposal(
+                document_id=earlier.id,
+                suggested_name="2026-11 Bank Statement",
+                target_folder_path="/Documents/Bank",
+                sender="Bank",
+                title="Statement",
+                confidence_score=0.9,
+                reasoning_text="Bank letterhead.",
+                model_name="m",
+                created_at=utc_now() - timedelta(days=3),
+                configuration_name="Daily",
+            )
+        )
+        session.commit()
+        return earlier
+
+    def test_the_same_file_again_reuses_the_earlier_analysis(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        body = pdf_with_text("same")
+        earlier = self._filed_earlier(session, body)
+
+        added = poller.ingest(
+            session,
+            FakeService([entry("again.pdf")], bodies={"/Test-Inbox/again.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+
+        document = session.get(Document, next(iter(added)))
+        assert document is not None
+        assert document.same_file_as_id == earlier.id
+        # Ready straight away, so the analysis phase never picks it up.
+        assert document.proposal_status == ProposalStatus.ready
+        assert document.analysed_at is not None
+        assert document.analysis_usage is None
+        proposal = session.exec(select(Proposal).where(Proposal.document_id == document.id)).one()
+        assert proposal.suggested_name == "2026-11 Bank Statement"
+        assert proposal.target_folder_path == "/Documents/Bank"
+        # The earlier document keeps its own.
+        assert len(session.exec(select(Proposal)).all()) == 2
+
+    def test_the_original_scan_is_recognised_after_its_filed_copy_got_a_text_layer(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        """Approve swaps content_hash for the OCR'd copy's (router.py); the scanner's own
+        bytes are what comes back into the watch folder."""
+        body = pdf_with_text("scanned")
+        earlier = self._filed_earlier(session, body)
+        earlier.content_hash = sha256(b"the copy with a text layer")
+        session.commit()
+
+        added = poller.ingest(
+            session,
+            FakeService([entry("again.pdf")], bodies={"/Test-Inbox/again.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+
+        document = session.get(Document, next(iter(added)))
+        assert document is not None
+        assert document.same_file_as_id == earlier.id
+        assert document.proposal_status == ProposalStatus.ready
+
+    def test_an_earlier_copy_without_a_proposal_is_noted_but_analysed_normally(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        body = pdf_with_text("same")
+        earlier = self._filed_earlier(session, body)
+        earlier.proposal_status = ProposalStatus.failed
+        session.commit()
+
+        added = poller.ingest(
+            session,
+            FakeService([entry("again.pdf")], bodies={"/Test-Inbox/again.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+
+        document = session.get(Document, next(iter(added)))
+        assert document is not None
+        assert document.same_file_as_id == earlier.id
+        assert (
+            session.exec(select(Proposal).where(Proposal.document_id == document.id)).first()
+            is None
+        )
+
+    def test_another_users_identical_file_is_not_reused(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        body = pdf_with_text("same")
+        self._filed_earlier(session, body, user_id="someone-else")
+
+        added = poller.ingest(
+            session,
+            FakeService([entry("again.pdf")], bodies={"/Test-Inbox/again.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+
+        document = session.get(Document, next(iter(added)))
+        assert document is not None
+        assert document.same_file_as_id is None
+        assert document.proposal_status is not ProposalStatus.ready
 
     def test_a_dismissed_document_back_in_the_watch_folder_is_reopened(
         self, session: Session, app_settings: AppSettings
