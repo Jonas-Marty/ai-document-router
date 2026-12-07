@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FieldMatch } from "@/lib/fieldMatch";
 import { DesktopDocumentPane } from "./DesktopDocumentPane";
 import { DocumentViewer } from "./DocumentViewer";
 
@@ -10,11 +11,26 @@ import { DocumentViewer } from "./DocumentViewer";
 vi.mock("react-pdf", () => ({
   pdfjs: { GlobalWorkerOptions: {} },
   Document: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Page: ({ pageNumber, renderTextLayer }: { pageNumber: number; renderTextLayer?: boolean }) => (
+  // The first text item of every page reads "ZKB"; what the custom renderer makes of it is
+  // recorded so the marks can be checked without pdf.js.
+  Page: ({
+    pageNumber,
+    renderTextLayer,
+    customTextRenderer,
+  }: {
+    pageNumber: number;
+    renderTextLayer?: boolean;
+    customTextRenderer?: (item: { pageIndex: number; itemIndex: number; str: string }) => string;
+  }) => (
     <div
       data-testid="pdf-page"
       data-page={pageNumber}
       data-text-layer={String(renderTextLayer !== false)}
+      data-first-item={customTextRenderer?.({
+        pageIndex: pageNumber - 1,
+        itemIndex: 0,
+        str: "ZKB",
+      })}
     />
   ),
 }));
@@ -123,5 +139,49 @@ describe("DesktopDocumentPane", () => {
     const pages = screen.getAllByTestId("pdf-page");
     expect(pages).toHaveLength(2);
     for (const page of pages) expect(page).toHaveAttribute("data-text-layer", "true");
+  });
+});
+
+const senderOnPage2: FieldMatch[] = [
+  { field: "sender", page: 1, ranges: [{ item: 0, start: 0, end: 3 }] },
+];
+
+describe("field highlights", () => {
+  it("marks matched text on its page only, and lights up the focused field", () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { container } = render(
+      <DesktopDocumentPane {...props} highlights={senderOnPage2} activeField="sender" />,
+    );
+    const pages = screen.getAllByTestId("pdf-page");
+    expect(pages[0]).toHaveAttribute("data-first-item", "ZKB");
+    expect(pages[1]).toHaveAttribute("data-first-item", '<mark data-fields="sender">ZKB</mark>');
+    expect(container.querySelector('[data-active-field="sender"]')).not.toBeNull();
+  });
+
+  it("lets the phone viewer pick a field, turning to the page it is on", async () => {
+    const user = userEvent.setup();
+    render(
+      <DocumentViewer
+        {...props}
+        highlights={senderOnPage2}
+        found={{ sender: true, number: false }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /invoice\.pdf/i }));
+
+    expect(screen.getByText("Number · not on page")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Number" })).not.toBeInTheDocument();
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+
+    const sender = screen.getByRole("button", { name: "Sender" });
+    await user.click(sender);
+    expect(sender).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
 });

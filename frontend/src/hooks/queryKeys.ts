@@ -5,6 +5,9 @@ import type { InboxQuery } from "@/services/api/types";
 export const queryKeys = {
   health: ["health"] as const,
   document: (id: string) => ["document", id] as const,
+  // The text of the file the viewer shows, read in the browser, keyed by the loaded file's
+  // own fingerprint: the searchable copy that replaces a scan is another file under the same id.
+  pdfText: (id: string, fingerprint: string) => ["document", id, "pdf-text", fingerprint] as const,
   folderTree: (path?: string) => ["folders", "tree", path ?? null] as const,
   folderBrowse: (path?: string) => ["folders", "browse", path ?? null] as const,
   folderContext: (path: string, filename?: string) =>

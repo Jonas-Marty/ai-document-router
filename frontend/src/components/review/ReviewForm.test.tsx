@@ -6,6 +6,7 @@ import { useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useFolderContext } from "@/hooks/useFolders";
+import type { HighlightField } from "@/lib/fieldMatch";
 import type { Document, FolderContext, Settings } from "@/services/api/types";
 import { ReviewForm } from "./ReviewForm";
 import {
@@ -107,9 +108,11 @@ function folderContextOf(overrides: Partial<FolderContext> = {}): FolderContext 
 function Harness({
   document,
   schema = reviewFormSchema,
+  fieldsFound,
 }: {
   document: Document;
   schema?: typeof reviewFormSchema;
+  fieldsFound?: Partial<Record<HighlightField, boolean>> | null;
 }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const methods = useForm<ReviewFormValues>({
@@ -120,13 +123,19 @@ function Harness({
   return (
     <QueryClientProvider client={queryClient}>
       <FormProvider {...methods}>
-        <ConnectedReviewForm document={document} />
+        <ConnectedReviewForm document={document} fieldsFound={fieldsFound} />
       </FormProvider>
     </QueryClientProvider>
   );
 }
 
-function ConnectedReviewForm({ document }: { document: Document }) {
+function ConnectedReviewForm({
+  document,
+  fieldsFound,
+}: {
+  document: Document;
+  fieldsFound?: Partial<Record<HighlightField, boolean>> | null;
+}) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const folderContext = useFolderContext(
     document.proposal?.target_folder_path ?? "",
@@ -138,6 +147,7 @@ function ConnectedReviewForm({ document }: { document: Document }) {
       folderContext={folderContext}
       folderPickerOpen={pickerOpen}
       onFolderPickerOpenChange={setPickerOpen}
+      fieldsFound={fieldsFound}
     />
   );
 }
@@ -157,6 +167,31 @@ describe("ReviewForm", () => {
     expect(screen.getByDisplayValue("2026.05.18 Test Invoice")).toBeInTheDocument();
     expect(screen.getByText(".pdf")).toBeInTheDocument();
     expect(screen.getByLabelText("Target folder")).toHaveValue("/Documents/Finance");
+  });
+
+  it("marks the fields found on the page and names only the ones that aren't", () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    const { container } = render(
+      <Harness
+        document={fieldDocument}
+        fieldsFound={{ documentDate: true, sender: true, title: false }}
+      />,
+    );
+
+    expect(container.querySelector('label[for="review-sender"] .field-dot')).not.toBeNull();
+    expect(container.querySelector('label[for="review-document-date"] .field-dot')).not.toBeNull();
+    expect(container.querySelector('label[for="review-title"] .field-dot')).toBeNull();
+    expect(screen.getAllByText("Not on page")).toHaveLength(1);
+  });
+
+  it("says nothing about the page when its text isn't known", () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    const { container } = render(<Harness document={fieldDocument} fieldsFound={null} />);
+
+    expect(container.querySelector(".field-dot")).toBeNull();
+    expect(screen.queryByText("Not on page")).not.toBeInTheDocument();
   });
 
   it("shows the text filing read, and what read it, only once asked", async () => {

@@ -12,6 +12,7 @@ import { useDateFormat } from "@/hooks/useDateFormat";
 import { useCreateFolderPath, type useFolderContext, useFolderTree } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useSettings } from "@/hooks/useSettings";
+import type { HighlightField } from "@/lib/fieldMatch";
 import { matchFolderSuggestions, parentForSuggestions, tidyFolderPath } from "@/lib/folderPath";
 import {
   FIELD_LABELS,
@@ -39,6 +40,20 @@ export interface ReviewFormProps {
   onFolderPickerOpenChange: (open: boolean) => void;
   /** SPEC 8.3 item 5, placed between the folder and the siblings. */
   producedBy?: React.ReactNode;
+  /** Which filled-in fields were found in the document; null when that isn't known. */
+  fieldsFound?: Partial<Record<HighlightField, boolean>> | null;
+}
+
+/** The field's colour on the page, by its label. Shown only once it was found there. */
+function FoundDot({ found, field }: { found: boolean | undefined; field: HighlightField }) {
+  if (!found) return null;
+  return <span className="field-dot" data-field={field} aria-hidden="true" />;
+}
+
+/** Only the exception is spelled out: a value found on the page needs no note. */
+function NotOnPage({ found }: { found: boolean | undefined }) {
+  if (found !== false) return null;
+  return <p className="text-sm text-muted-foreground">Not on page</p>;
 }
 
 function compileFilenamePattern(pattern: string | null): RegExp | null {
@@ -123,7 +138,15 @@ function MissingFolders({
 }
 
 /** One of the name's fields (SPEC 7.1a), trimmed on blur like the name itself. */
-function NameFieldInput({ field, children }: { field: NameFieldKey; children?: ReactNode }) {
+function NameFieldInput({
+  field,
+  found,
+  children,
+}: {
+  field: NameFieldKey;
+  found?: boolean;
+  children?: ReactNode;
+}) {
   const {
     register,
     setValue,
@@ -137,6 +160,7 @@ function NameFieldInput({ field, children }: { field: NameFieldKey; children?: R
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>
+        <FoundDot found={found} field={field} />
         {FIELD_LABELS[field]}
         {optional && <span className="font-normal text-muted-foreground"> (optional)</span>}
       </Label>
@@ -152,7 +176,11 @@ function NameFieldInput({ field, children }: { field: NameFieldKey; children?: R
           }
         }}
       />
-      {error && <p className="text-sm text-destructive">{error.message}</p>}
+      {error ? (
+        <p className="text-sm text-destructive">{error.message}</p>
+      ) : (
+        <NotOnPage found={found} />
+      )}
       {children}
     </div>
   );
@@ -228,6 +256,7 @@ export function ReviewForm({
   folderPickerOpen,
   onFolderPickerOpenChange,
   producedBy,
+  fieldsFound = null,
 }: ReviewFormProps) {
   const {
     control,
@@ -339,7 +368,10 @@ export function ReviewForm({
       />
 
       <div className="space-y-1.5">
-        <Label htmlFor="review-document-date">Document date</Label>
+        <Label htmlFor="review-document-date">
+          <FoundDot found={fieldsFound?.documentDate} field="documentDate" />
+          Document date
+        </Label>
         <Controller
           control={control}
           name="documentDate"
@@ -356,13 +388,12 @@ export function ReviewForm({
         />
         {errors.documentDate ? (
           <p className="text-sm text-destructive">{errors.documentDate.message}</p>
+        ) : handWritten ? (
+          <p className="text-sm text-muted-foreground">
+            Saved with the document. While the name is hand-written, it no longer changes the name.
+          </p>
         ) : (
-          handWritten && (
-            <p className="text-sm text-muted-foreground">
-              Saved with the document. While the name is hand-written, it no longer changes the
-              name.
-            </p>
-          )
+          <NotOnPage found={fieldsFound?.documentDate} />
         )}
       </div>
 
@@ -383,7 +414,7 @@ export function ReviewForm({
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           {fieldOrder.map((key) => (
-            <NameFieldInput key={key} field={key}>
+            <NameFieldInput key={key} field={key} found={fieldsFound?.[key]}>
               {key === "sender" && asks.sender && (
                 <RememberCheckbox
                   field="rememberSender"

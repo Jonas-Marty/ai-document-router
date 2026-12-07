@@ -1391,3 +1391,10 @@ meaningful. One line of "why" each; not a full ADR log.
   replaces `content_hash`. Documents from before `original_hash` existed match only on
   `content_hash`. Hashes stay in the app's database: Nextcloud's `oc:checksums` is only set
   when the uploader sent one, and nothing about this is sent to the server.
+- Review fields are pointed out on the PDF by matching their values against the text layer in
+  the browser (`lib/fieldMatch.ts`), not by having the model return where it read them: no
+  prompt or schema change, it works on every existing proposal, and it follows the person's
+  edits. Values are compared as letters and digits only, so spacing, dashes, line breaks and
+  OCR punctuation don't matter; the date is tried in its common printed forms and the sender
+  by its known aliases. Images have no text layer and get no highlights; "Not on page" is
+  only said when the file has text at all.
