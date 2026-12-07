@@ -1374,6 +1374,11 @@ meaningful. One line of "why" each; not a full ADR log.
   component or dependency.
 - **A malformed typed path answers 422 in `/folders/context` and `/folders/path`**, not a
   500: it arrives a keystroke at a time and is the person's mistake to fix.
+- **Busy connections are tracked in memory by connection id** around `connections.call_step`,
+  like the analysis stage: true only while this process is calling, and filtered to the
+  caller's own connections before it leaves `/inbox/activity`.
+- **The activity pill shows no countdown to the next poll**: pressing Analyse already runs a
+  tick at once, so the wait it would show is almost always zero.
 - Folder suggestions (review form) are a custom list instead of a native datalist so they match the dark theme and Tab/Enter accept without leaving the field, like an editor's autocomplete. The "would need to be created" box waits until the list closes, since a half-typed segment isn't a folder to create yet.
 - Filing examples show 120 characters of text with markdown stripped instead of 400 raw: the
   start (marker, sender, place) is what tells documents apart, the rest was line items and

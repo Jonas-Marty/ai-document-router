@@ -13,6 +13,8 @@ export const queryKeys = {
   // Prefix of every Inbox page, for invalidating them all after anything moves a document.
   inbox: ["inbox"] as const,
   inboxPage: (params: InboxQuery) => ["inbox", params] as const,
+  // Under inbox, so pressing Analyse refetches it at once.
+  inboxActivity: ["inbox", "activity"] as const,
   audit: (category?: string) => ["audit", "events", category ?? "all"] as const,
   auditUsage: ["audit", "usage"] as const,
   aiUsage: (start: string, end: string) => ["ai", "usage", start, end] as const,

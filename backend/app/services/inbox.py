@@ -33,13 +33,16 @@ from app.models import (
     ReadingMethod,
 )
 from app.services import (
+    analysis,
     audit,
     configurations,
+    connections,
     documents,
     knowledge,
     progress,
     router,
     searchable,
+    settings,
 )
 from app.services.audit import Actor
 from app.services.connections import ResolvedStep
@@ -113,6 +116,11 @@ class Card:
     flags: list[str] = field(default_factory=list)
     analysis_stage: str | None = None
     waiting_reason: str | None = None
+    # To analyse: the poller will pick it up without anyone pressing Analyse, and where it
+    # stands among those not started yet. Without this a document someone asked for reads
+    # exactly like one nobody did.
+    queued: bool = False
+    queue_position: int | None = None
     error: str | None = None
     history_entry_id: str | None = None
     revertible: bool = False
@@ -146,6 +154,58 @@ def counts(session: Session, user_id: str) -> dict[str, int]:
         )
         for group in Group
     }
+
+
+@dataclass(frozen=True)
+class _Queue:
+    ids: set[str]
+    # 1-based, over the documents that are neither running nor waiting for a connection.
+    positions: dict[str, int]
+    running: int
+    waiting: list[Document]
+
+
+def _queue(session: Session, app_settings: AppSettings) -> _Queue:
+    found = session.exec(analysis.queue_query(app_settings)).all()
+    running = [document for document in found if progress.stage_of(document.id) is not None]
+    started = {document.id for document in running}
+    waiting = [
+        document
+        for document in found
+        if document.id not in started and document.waiting_reason is not None
+    ]
+    held = {document.id for document in waiting}
+    lined_up = [document for document in found if document.id not in started | held]
+    return _Queue(
+        ids={document.id for document in found},
+        positions={document.id: place for place, document in enumerate(lined_up, start=1)},
+        running=len(running),
+        waiting=waiting,
+    )
+
+
+@dataclass(frozen=True)
+class Activity:
+    analysing: int
+    queued: int
+    waiting: int
+    # The first waiting document's reason: they almost always wait for the same connection.
+    waiting_reason: str | None
+    busy_connections: list[str]
+
+
+def activity(session: Session, app_settings: AppSettings) -> Activity:
+    """What the poller is doing for this user right now, for the header (SPEC 8.6)."""
+    queue = _queue(session, app_settings)
+    # Busy is tracked by connection id across all users; only this user's ids leave here.
+    own = {endpoint.id for endpoint in connections.list_endpoints(session, app_settings.user_id)}
+    return Activity(
+        analysing=queue.running,
+        queued=len(queue.positions),
+        waiting=len(queue.waiting),
+        waiting_reason=queue.waiting[0].waiting_reason if queue.waiting else None,
+        busy_connections=sorted(progress.busy_endpoints() & own),
+    )
 
 
 def _search_filter(user_id: str, query: str) -> ColumnElement[bool]:
@@ -214,6 +274,10 @@ def page(
         # keeps the chosen order within both halves.
         cards.sort(key=lambda card: card.analysis_stage is None)
         analysing = sum(card.analysis_stage is not None for card in cards)
+        queue = _queue(session, settings.get_settings(session, user_id))
+        for card in cards:
+            card.queued = card.id in queue.ids
+            card.queue_position = queue.positions.get(card.id)
 
     shown = cards[offset : offset + min(limit, MAX_PAGE)]
     if group is Group.ready and webdav is not None:

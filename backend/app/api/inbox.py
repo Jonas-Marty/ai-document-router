@@ -12,6 +12,7 @@ from app.deps import (
 )
 from app.jobs import poller
 from app.schemas import (
+    ActivityRead,
     AnalysedResponse,
     AnalyseRequest,
     AnalysisEstimateRead,
@@ -71,6 +72,12 @@ def read_inbox(
             for former in inbox.former_watch_folders(session, app_settings)
         ],
     )
+
+
+@router.get("/inbox/activity")
+def read_activity(session: SessionDep, app_settings: AppSettingsDep) -> ActivityRead:
+    """Polled by the header on every page, so it reads no WebDAV and probes no connection."""
+    return ActivityRead.model_validate(inbox.activity(session, app_settings), from_attributes=True)
 
 
 @router.get("/documents/{document_id}/thumbnail")

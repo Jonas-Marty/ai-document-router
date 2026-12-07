@@ -1,6 +1,7 @@
 import { createLogger } from "@/lib/logger";
 import { ApiError, NETWORK_ERROR_CODE } from "./errors";
 import type {
+  Activity,
   AddCasesRequest,
   AddedCases,
   AiEndpoint,
@@ -72,6 +73,7 @@ export interface ApiClient {
   retryFailedProposals(): Promise<RetriedResponse>;
 
   getInbox(params: InboxQuery): Promise<InboxPage>;
+  getActivity(): Promise<Activity>;
   /** Not a fetch: a URL for an <img>, like getDocumentContentUrl. */
   getThumbnailUrl(id: string): string;
   analyseDocuments(body: AnalyseRequest): Promise<{ queued: number }>;
@@ -225,6 +227,10 @@ export class HttpApiClient implements ApiClient {
 
   getInbox(params: InboxQuery): Promise<InboxPage> {
     return this.request<InboxPage>("GET", `/inbox${query({ ...params })}`);
+  }
+
+  getActivity(): Promise<Activity> {
+    return this.request<Activity>("GET", "/inbox/activity");
   }
 
   getThumbnailUrl(id: string): string {

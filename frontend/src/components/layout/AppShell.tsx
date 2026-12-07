@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCurrentUser, useLogout } from "@/hooks/useAuth";
 import { useConfirmNavigation } from "@/hooks/useNavigationGuard";
 import { cn } from "@/lib/utils";
+import { ActivityPill } from "./ActivityPill";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { OutageBanner } from "./OutageBanner";
 import { ThemeToggle } from "./ThemeToggle";
@@ -34,7 +35,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="min-w-0 shrink truncate font-semibold">AI Document Router</span>
           {/* Left of the nav, so the links keep their place whatever the connections are
               called. */}
-          <div className="ml-auto flex items-center lg:mr-2">
+          <div className="ml-auto flex items-center gap-2 lg:mr-2 lg:gap-3">
+            <ActivityPill />
             <ConnectionStatus />
           </div>
           <nav className="flex items-center gap-1">

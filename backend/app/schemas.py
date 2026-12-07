@@ -218,6 +218,8 @@ class InboxCardRead(BaseModel):
     flags: list[str]
     analysis_stage: str | None
     waiting_reason: str | None
+    queued: bool
+    queue_position: int | None
     error: str | None
     history_entry_id: str | None
     revertible: bool
@@ -230,6 +232,16 @@ class InboxCardRead(BaseModel):
     @field_serializer("processed_at")
     def _serialize_processed_at(self, value: datetime | None) -> str | None:
         return from_storage(value).isoformat() if value else None
+
+
+class ActivityRead(BaseModel):
+    """What analysis is doing right now, for the header pill and connection spinners."""
+
+    analysing: int
+    queued: int
+    waiting: int
+    waiting_reason: str | None
+    busy_connections: list[str]
 
 
 class InboxCounts(BaseModel):

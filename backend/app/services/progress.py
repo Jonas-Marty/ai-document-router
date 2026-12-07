@@ -46,3 +46,32 @@ def set_stage(document_id: str, stage: str) -> None:
     """Set a stage outside tracking(): between two passes over a batch, say."""
     with _lock:
         _stages[document_id] = stage
+
+
+# Connection id -> calls in flight. A count, not a flag: a Lab run and the poller can use
+# the same connection at once, and the first to finish must not mark it idle.
+_busy: dict[str, int] = {}
+
+
+@contextmanager
+def using(endpoint_id: str | None) -> Iterator[None]:
+    """Mark a connection busy for the length of one call, for the header."""
+    if endpoint_id is None:
+        yield
+        return
+    with _lock:
+        _busy[endpoint_id] = _busy.get(endpoint_id, 0) + 1
+    try:
+        yield
+    finally:
+        with _lock:
+            left = _busy[endpoint_id] - 1
+            if left:
+                _busy[endpoint_id] = left
+            else:
+                del _busy[endpoint_id]
+
+
+def busy_endpoints() -> set[str]:
+    with _lock:
+        return set(_busy)
