@@ -220,3 +220,18 @@ class TestRenderPages:
     def test_a_file_that_is_neither_still_fails_readably(self) -> None:
         with pytest.raises(extraction.RenderUnavailable, match="couldn't be rendered"):
             extraction.render_pages(b"not a document at all")
+
+    def test_a_damaged_image_says_image_not_pdf(self) -> None:
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="PNG")
+
+        with pytest.raises(extraction.RenderUnavailable, match="image couldn't be read"):
+            extraction.render_pages(buffer.getvalue()[:200])
+
+    def test_an_oversized_image_fails_readably(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="PNG")
+
+        with pytest.raises(extraction.RenderUnavailable, match="image couldn't be read"):
+            extraction.render_pages(buffer.getvalue())

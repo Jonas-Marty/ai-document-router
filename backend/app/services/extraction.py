@@ -166,21 +166,33 @@ def render_pages(
 
 def _image_frames(data: bytes, max_pages: int) -> list[Image.Image] | None:
     """The first frames of an image upright and at most MAX_IMAGE_SIDE, or None for a
-    file that is not an image. A multi-page TIFF is a scan with pages, like a PDF."""
+    file that is not an image. A multi-page TIFF is a scan with pages, like a PDF.
+
+    Raises RenderUnavailable for an image that can't be decoded: past here is PDFium, which
+    would only call it a broken PDF."""
     if data[:1024].find(b"%PDF") != -1:
         return None
     try:
-        with Image.open(io.BytesIO(data)) as opened:
-            frames: list[Image.Image] = []
+        opened = Image.open(io.BytesIO(data))
+    except UnidentifiedImageError:
+        return None
+    except (Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise RenderUnavailable(f"This image couldn't be read: {exc}") from exc
+    frames: list[Image.Image] = []
+    with opened:
+        try:
             for index in range(min(getattr(opened, "n_frames", 1), max_pages)):
                 opened.seek(index)
                 # Phones store a photo sideways and say so in EXIF; the model reads pixels.
                 frame = ImageOps.exif_transpose(opened).convert("RGB")
                 frame.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
                 frames.append(frame)
-            return frames
-    except (UnidentifiedImageError, OSError, ValueError):
-        return None
+        except (Image.DecompressionBombError, OSError, ValueError, EOFError) as exc:
+            # A damaged later page still leaves the earlier ones worth reading.
+            if not frames:
+                raise RenderUnavailable(f"This image couldn't be read: {exc}") from exc
+            logger.info("Stopped reading image frames at %d: %s", len(frames), exc)
+    return frames
 
 
 def extract(
