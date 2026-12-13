@@ -306,8 +306,8 @@ def read_data(
 
 
 def _tesseract(data: bytes, mime_type: str) -> str:
-    if mime_type != extraction.PDF_MIME:
-        raise ReadingFailed("Only PDFs can be rendered to pages for Tesseract.")
+    if mime_type != extraction.PDF_MIME and not mime_type.startswith("image/"):
+        raise ReadingFailed("Only PDFs and images can be read by Tesseract.")
     try:
         text = ocr.read_pages(extraction.render_pages(data))
     except (ocr.OcrUnavailable, extraction.RenderUnavailable) as exc:

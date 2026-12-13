@@ -13,7 +13,8 @@ import threading
 from dataclasses import dataclass
 
 import pypdfium2 as pdfium
-from pypdf import PdfReader
+from PIL import Image, ImageOps, UnidentifiedImageError
+from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 
 logger = logging.getLogger(__name__)
@@ -93,30 +94,66 @@ class RenderUnavailable(Exception):
     """The document could not be turned into page images."""
 
 
+# A photo of a letter is often 4000 px across. The long side of an A4 page at RENDER_DPI is
+# all either reader gets from a PDF, so a photo is brought down to the same.
+MAX_IMAGE_SIDE = round(297 / 25.4 * RENDER_DPI)
+
+
+def open_pdf(data: bytes) -> pdfium.PdfDocument:
+    """Open a PDF in PDFium, repairing it through pypdf when PDFium refuses it as is.
+
+    PDFium wants `%PDF` within the first kilobyte and a usable cross-reference table. Real
+    scanner output sometimes has neither -- bytes before the header, a stale `startxref` --
+    and pdf.js in the preview reads such files without complaint, so the person sees a fine
+    document that "couldn't be rendered". pypdf reconstructs them, and its rewrite is a
+    clean file PDFium opens. The caller holds PDFIUM_LOCK. Raises RenderUnavailable."""
+    try:
+        return pdfium.PdfDocument(data)
+    except Exception as exc:  # noqa: BLE001 - pdfium raises assorted types on a bad file
+        first_error = exc
+    try:
+        repaired = _rewrite(data)
+        return pdfium.PdfDocument(repaired)
+    except Exception as exc:  # noqa: BLE001 - pypdf and pdfium both raise broadly here
+        logger.info("PDF repair failed after PDFium refused the file: %s", exc)
+    raise RenderUnavailable(f"This PDF couldn't be rendered: {first_error}")
+
+
+def _rewrite(data: bytes) -> bytes:
+    reader = PdfReader(io.BytesIO(data), strict=False)
+    writer = PdfWriter()
+    for page in reader.pages:
+        writer.add_page(page)
+    if not writer.pages:
+        raise ValueError("pypdf found no pages")
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
 def render_pages(
     data: bytes, max_pages: int = MAX_RENDERED_PAGES, dpi: int = RENDER_DPI
 ) -> list[bytes]:
-    """Render the first pages of a PDF to PNG bytes.
+    """Render the first pages of a PDF, or the frames of an image, to PNG bytes.
 
     Shared by both routes that need pixels -- the vision model and Tesseract -- so a
     document is rasterised once and read twice, and the two are compared on identical input
-    rather than on whatever each library happened to decode.
+    rather than on whatever each library happened to decode. Images are inbox documents too
+    (a photographed letter), so they arrive here as well and go through PIL, not PDFium.
     """
-    with PDFIUM_LOCK:
-        try:
-            pdf = pdfium.PdfDocument(data)
-        except Exception as exc:  # noqa: BLE001 - pdfium raises assorted types on a bad file
-            raise RenderUnavailable(f"This PDF couldn't be rendered: {exc}") from exc
-
-        try:
-            images = [
-                # to_pil() may share PDFium's bitmap memory, which is freed with the
-                # bitmap; a copy is the image's own.
-                pdf[index].render(scale=dpi / 72).to_pil().copy()
-                for index in range(min(len(pdf), max_pages))
-            ]
-        finally:
-            pdf.close()
+    images = _image_frames(data, max_pages)
+    if images is None:
+        with PDFIUM_LOCK:
+            pdf = open_pdf(data)
+            try:
+                images = [
+                    # to_pil() may share PDFium's bitmap memory, which is freed with the
+                    # bitmap; a copy is the image's own.
+                    pdf[index].render(scale=dpi / 72).to_pil().copy()
+                    for index in range(min(len(pdf), max_pages))
+                ]
+            finally:
+                pdf.close()
 
     # PNG encoding is PIL's work, not PDFium's, so it runs outside the lock.
     pages = []
@@ -125,6 +162,25 @@ def render_pages(
         image.save(buffer, format="PNG")
         pages.append(buffer.getvalue())
     return pages
+
+
+def _image_frames(data: bytes, max_pages: int) -> list[Image.Image] | None:
+    """The first frames of an image upright and at most MAX_IMAGE_SIDE, or None for a
+    file that is not an image. A multi-page TIFF is a scan with pages, like a PDF."""
+    if data[:1024].find(b"%PDF") != -1:
+        return None
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            frames: list[Image.Image] = []
+            for index in range(min(getattr(opened, "n_frames", 1), max_pages)):
+                opened.seek(index)
+                # Phones store a photo sideways and say so in EXIF; the model reads pixels.
+                frame = ImageOps.exif_transpose(opened).convert("RGB")
+                frame.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+                frames.append(frame)
+            return frames
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
 
 
 def extract(
