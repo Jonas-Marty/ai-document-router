@@ -214,7 +214,7 @@ def _image_frames(data: bytes, max_pages: int) -> list[Image.Image] | None:
             for index in range(min(getattr(opened, "n_frames", 1), max_pages)):
                 opened.seek(index)
                 # Phones store a photo sideways and say so in EXIF; the model reads pixels.
-                frame = ImageOps.exif_transpose(opened).convert("RGB")
+                frame = _on_white(ImageOps.exif_transpose(opened))
                 frame.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
                 frames.append(frame)
         except (Image.DecompressionBombError, OSError, ValueError, EOFError) as exc:
@@ -223,6 +223,17 @@ def _image_frames(data: bytes, max_pages: int) -> list[Image.Image] | None:
                 raise RenderUnavailable(f"This image couldn't be read: {exc}") from exc
             logger.info("Stopped reading image frames at %d: %s", len(frames), exc)
     return frames
+
+
+def _on_white(image: Image.Image) -> Image.Image:
+    """RGB with any transparency laid over white, as PDFium renders a page. A plain RGB
+    conversion turns transparent pixels black, which hides black text from both readers."""
+    if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        background = Image.new("RGB", rgba.size, "white")
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    return image.convert("RGB")
 
 
 def extract(

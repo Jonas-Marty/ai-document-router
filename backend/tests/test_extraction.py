@@ -196,6 +196,18 @@ class TestRenderPages:
 
         assert _png_size(page) == (300, 400)
 
+    def test_lays_a_transparent_image_over_white(self) -> None:
+        image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+        image.paste((0, 0, 0, 255), (10, 10, 20, 20))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+
+        (page,) = extraction.render_pages(buffer.getvalue())
+
+        with Image.open(io.BytesIO(page)) as rendered:
+            assert rendered.getpixel((0, 0)) == (255, 255, 255)
+            assert rendered.getpixel((15, 15)) == (0, 0, 0)
+
     def test_reads_the_pages_of_a_multipage_tiff(self) -> None:
         frames = [Image.new("RGB", (100, 140), "white") for _ in range(3)]
         buffer = io.BytesIO()
