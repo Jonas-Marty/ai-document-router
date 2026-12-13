@@ -48,7 +48,6 @@ from app.services.connections import ResolvedStep
 from app.services.errors import AppError, NotFoundError, ValidationError
 from app.services.extraction import (
     PDF_MIME,
-    PDFIUM_LOCK,
     RenderUnavailable,
     extension_of,
     open_pdf,
@@ -567,14 +566,10 @@ def _first_page(data: bytes, is_image: bool) -> Image.Image | None:
                 opened.load()
                 copied: Image.Image = opened.copy()
                 return copied
-        except (UnidentifiedImageError, OSError):
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
             return None
-    with PDFIUM_LOCK:
-        try:
-            pdf = open_pdf(data)
-        except RenderUnavailable:
-            return None
-        try:
+    try:
+        with open_pdf(data, max_pages=1) as pdf:
             if len(pdf) == 0:
                 return None
             page_ = pdf[0]
@@ -584,8 +579,8 @@ def _first_page(data: bytes, is_image: bool) -> Image.Image | None:
             # to_pil() may share PDFium's bitmap memory; the copy outlives the bitmap.
             rendered: Image.Image = page_.render(scale=scale).to_pil().copy()
             return rendered
-        finally:
-            pdf.close()
+    except RenderUnavailable:
+        return None
 
 
 # --- bulk actions ------------------------------------------------------------------------

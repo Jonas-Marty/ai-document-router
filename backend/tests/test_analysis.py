@@ -7,11 +7,13 @@ that changing only the filing step never reads the pages again.
 """
 
 import hashlib
+import io
 from collections.abc import Iterator
 from datetime import date, datetime
 from typing import Any
 
 import pytest
+from PIL import Image
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -32,7 +34,16 @@ from app.models import (
     ReadingMethod,
 )
 from app.schemas import DocumentRead
-from app.services import ai, analysis, documents, extraction, naming, searchable, transcribe
+from app.services import (
+    ai,
+    analysis,
+    documents,
+    extraction,
+    naming,
+    ocr,
+    searchable,
+    transcribe,
+)
 from app.services.analysis import SYSTEM
 from app.services.connections import ResolvedStep
 from app.services.extraction import NO_TEXT_LAYER_MESSAGE, ExtractedDocument
@@ -846,3 +857,30 @@ class TestPickedConfiguration:
         run(session, app_settings)
 
         assert calls[0]["model_name"] == "m"
+
+
+class TestTesseractReading:
+    """Photos are inbox documents too; Tesseract used to turn them away as not PDFs."""
+
+    def test_reads_a_photo(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        pages_seen: list[list[bytes]] = []
+
+        def read_pages(pages: list[bytes]) -> str:
+            pages_seen.append(pages)
+            return "Swisscom invoice"
+
+        monkeypatch.setattr(ocr, "read_pages", read_pages)
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="JPEG")
+
+        assert analysis._tesseract(buffer.getvalue(), "image/jpeg") == "Swisscom invoice"
+        assert len(pages_seen[0]) == 1
+
+    def test_an_image_type_it_cant_decode_fails_readably(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ocr, "read_pages", lambda pages: "never reached")
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
+
+        with pytest.raises(analysis.ReadingFailed, match="neither a PDF nor an image"):
+            analysis._tesseract(svg, "image/svg+xml")

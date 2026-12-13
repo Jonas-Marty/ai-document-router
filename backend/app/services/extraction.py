@@ -10,6 +10,8 @@ import io
 import logging
 import mimetypes
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import pypdfium2 as pdfium
@@ -99,30 +101,62 @@ class RenderUnavailable(Exception):
 MAX_IMAGE_SIDE = round(297 / 25.4 * RENDER_DPI)
 
 
-def open_pdf(data: bytes) -> pdfium.PdfDocument:
-    """Open a PDF in PDFium, repairing it through pypdf when PDFium refuses it as is.
+@contextmanager
+def open_pdf(data: bytes, max_pages: int) -> Iterator[pdfium.PdfDocument]:
+    """Hold PDFIUM_LOCK with the PDF open in PDFium, repairing it through pypdf first when
+    PDFium refuses it as is. Raises RenderUnavailable.
 
     PDFium wants `%PDF` within the first kilobyte and a usable cross-reference table. Real
     scanner output sometimes has neither -- bytes before the header, a stale `startxref` --
     and pdf.js in the preview reads such files without complaint, so the person sees a fine
     document that "couldn't be rendered". pypdf reconstructs them, and its rewrite is a
-    clean file PDFium opens. The caller holds PDFIUM_LOCK. Raises RenderUnavailable."""
+    clean file PDFium opens. The rewrite is pypdf's work, so it runs outside the lock and
+    keeps only the pages the caller will look at: a slow repair must not stall every
+    thumbnail and page render behind it."""
+    with PDFIUM_LOCK:
+        pdf = _try_open(data)
+        if pdf is not None:
+            try:
+                yield pdf
+            finally:
+                pdf.close()
+            return
+
+    try:
+        repaired = _rewrite(data, max_pages)
+    except Exception as exc:  # noqa: BLE001 - pypdf raises broadly on a damaged file
+        logger.info("PDF repair failed after PDFium refused the file: %s", exc)
+        raise RenderUnavailable(_unreadable(data)) from exc
+
+    with PDFIUM_LOCK:
+        pdf = _try_open(repaired)
+        if pdf is None:
+            raise RenderUnavailable(_unreadable(data))
+        try:
+            yield pdf
+        finally:
+            pdf.close()
+
+
+def _try_open(data: bytes) -> pdfium.PdfDocument | None:
     try:
         return pdfium.PdfDocument(data)
-    except Exception as exc:  # noqa: BLE001 - pdfium raises assorted types on a bad file
-        first_error = exc
-    try:
-        repaired = _rewrite(data)
-        return pdfium.PdfDocument(repaired)
-    except Exception as exc:  # noqa: BLE001 - pypdf and pdfium both raise broadly here
-        logger.info("PDF repair failed after PDFium refused the file: %s", exc)
-    raise RenderUnavailable(f"This PDF couldn't be rendered: {first_error}")
+    except Exception:  # noqa: BLE001 - pdfium raises assorted types on a bad file
+        return None
 
 
-def _rewrite(data: bytes) -> bytes:
+def _unreadable(data: bytes) -> str:
+    # Without a header anywhere this was never a PDF -- an SVG or HEIC photo that PIL
+    # can't decode, say -- and calling it a broken PDF would send the person looking for one.
+    if b"%PDF" in data:
+        return "This PDF couldn't be rendered, even after trying to repair it."
+    return "This file couldn't be rendered: it is neither a PDF nor an image the app can read."
+
+
+def _rewrite(data: bytes, max_pages: int) -> bytes:
     reader = PdfReader(io.BytesIO(data), strict=False)
     writer = PdfWriter()
-    for page in reader.pages:
+    for page in reader.pages[:max_pages]:
         writer.add_page(page)
     if not writer.pages:
         raise ValueError("pypdf found no pages")
@@ -143,17 +177,13 @@ def render_pages(
     """
     images = _image_frames(data, max_pages)
     if images is None:
-        with PDFIUM_LOCK:
-            pdf = open_pdf(data)
-            try:
-                images = [
-                    # to_pil() may share PDFium's bitmap memory, which is freed with the
-                    # bitmap; a copy is the image's own.
-                    pdf[index].render(scale=dpi / 72).to_pil().copy()
-                    for index in range(min(len(pdf), max_pages))
-                ]
-            finally:
-                pdf.close()
+        with open_pdf(data, max_pages) as pdf:
+            images = [
+                # to_pil() may share PDFium's bitmap memory, which is freed with the
+                # bitmap; a copy is the image's own.
+                pdf[index].render(scale=dpi / 72).to_pil().copy()
+                for index in range(min(len(pdf), max_pages))
+            ]
 
     # PNG encoding is PIL's work, not PDFium's, so it runs outside the lock.
     pages = []
