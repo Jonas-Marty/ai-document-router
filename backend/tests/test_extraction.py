@@ -8,7 +8,7 @@ from fpdf import FPDF
 from PIL import Image
 from pypdf import PdfWriter
 
-from app.services import extraction
+from app.services import extraction, inbox
 from app.services.extraction import NO_TEXT_LAYER_MESSAGE, extension_of, extract
 
 
@@ -235,3 +235,9 @@ class TestRenderPages:
 
         with pytest.raises(extraction.RenderUnavailable, match="image couldn't be read"):
             extraction.render_pages(buffer.getvalue())
+
+
+def test_a_thumbnail_is_drawn_from_a_pdf_pdfium_refuses() -> None:
+    image = inbox._first_page(b"\0" * 2048 + blank_pdf(2), is_image=False)
+
+    assert image is not None

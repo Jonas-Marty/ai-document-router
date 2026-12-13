@@ -884,3 +884,7 @@ class TestTesseractReading:
 
         with pytest.raises(analysis.ReadingFailed, match="neither a PDF nor an image"):
             analysis._tesseract(svg, "image/svg+xml")
+
+    def test_still_turns_away_other_types(self) -> None:
+        with pytest.raises(analysis.ReadingFailed, match="Only PDFs and images"):
+            analysis._tesseract(b"hello", "text/plain")
