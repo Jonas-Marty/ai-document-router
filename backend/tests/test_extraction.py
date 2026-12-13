@@ -1,12 +1,14 @@
 """Extraction tests. PDFs are generated with pypdf so there are no binary fixtures."""
 
 import io
+from collections.abc import Callable
 
 import pytest
 from fpdf import FPDF
+from PIL import Image
 from pypdf import PdfWriter
 
-from app.services import extraction
+from app.services import extraction, inbox
 from app.services.extraction import NO_TEXT_LAYER_MESSAGE, extension_of, extract
 
 
@@ -150,3 +152,104 @@ class TestImages:
 
         assert result.mime_type == "image/png"
         assert result.text_error == NO_TEXT_LAYER_MESSAGE
+
+
+def _png_size(page: bytes) -> tuple[int, int]:
+    with Image.open(io.BytesIO(page)) as image:
+        return image.size
+
+
+class TestRenderPages:
+    """PDFium answered "Data format error" for files the preview shows fine: photos, which
+    it can't read at all, and damaged PDFs that pdf.js repairs and PDFium doesn't."""
+
+    def test_renders_a_clean_pdf(self) -> None:
+        pages = extraction.render_pages(blank_pdf(3))
+
+        assert len(pages) == extraction.MAX_RENDERED_PAGES
+        assert pages[0].startswith(b"\x89PNG")
+
+    def test_reads_a_jpeg_photo(self) -> None:
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="JPEG")
+
+        pages = extraction.render_pages(buffer.getvalue())
+
+        assert len(pages) == 1
+        assert _png_size(pages[0]) == (400, 300)
+
+    def test_brings_a_large_photo_down_to_a_page(self) -> None:
+        buffer = io.BytesIO()
+        Image.new("RGB", (4000, 3000), "white").save(buffer, format="JPEG")
+
+        (page,) = extraction.render_pages(buffer.getvalue())
+
+        assert max(_png_size(page)) == extraction.MAX_IMAGE_SIDE
+
+    def test_turns_a_sideways_photo_upright(self) -> None:
+        exif = Image.Exif()
+        exif[0x0112] = 6  # Orientation: rotate 90 CW to view
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="JPEG", exif=exif)
+
+        (page,) = extraction.render_pages(buffer.getvalue())
+
+        assert _png_size(page) == (300, 400)
+
+    def test_lays_a_transparent_image_over_white(self) -> None:
+        image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+        image.paste((0, 0, 0, 255), (10, 10, 20, 20))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+
+        (page,) = extraction.render_pages(buffer.getvalue())
+
+        with Image.open(io.BytesIO(page)) as rendered:
+            assert rendered.getpixel((0, 0)) == (255, 255, 255)
+            assert rendered.getpixel((15, 15)) == (0, 0, 0)
+
+    def test_reads_the_pages_of_a_multipage_tiff(self) -> None:
+        frames = [Image.new("RGB", (100, 140), "white") for _ in range(3)]
+        buffer = io.BytesIO()
+        frames[0].save(buffer, format="TIFF", save_all=True, append_images=frames[1:])
+
+        pages = extraction.render_pages(buffer.getvalue())
+
+        assert len(pages) == extraction.MAX_RENDERED_PAGES
+
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            pytest.param(lambda pdf: b"\0" * 2048 + pdf, id="junk-before-header"),
+            pytest.param(lambda pdf: pdf[pdf.index(b"\n") + 1 :], id="no-header"),
+        ],
+    )
+    def test_repairs_a_pdf_pdfium_refuses(self, damage: Callable[[bytes], bytes]) -> None:
+        pages = extraction.render_pages(damage(blank_pdf(1)))
+
+        assert len(pages) == 1
+
+    def test_a_file_that_is_neither_still_fails_readably(self) -> None:
+        with pytest.raises(extraction.RenderUnavailable, match="couldn't be rendered"):
+            extraction.render_pages(b"not a document at all")
+
+    def test_a_damaged_image_says_image_not_pdf(self) -> None:
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="PNG")
+
+        with pytest.raises(extraction.RenderUnavailable, match="image couldn't be read"):
+            extraction.render_pages(buffer.getvalue()[:200])
+
+    def test_an_oversized_image_fails_readably(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 300), "white").save(buffer, format="PNG")
+
+        with pytest.raises(extraction.RenderUnavailable, match="image couldn't be read"):
+            extraction.render_pages(buffer.getvalue())
+
+
+def test_a_thumbnail_is_drawn_from_a_pdf_pdfium_refuses() -> None:
+    image = inbox._first_page(b"\0" * 2048 + blank_pdf(2), is_image=False)
+
+    assert image is not None

@@ -1398,3 +1398,4 @@ meaningful. One line of "why" each; not a full ADR log.
   OCR punctuation don't matter; the date is tried in its common printed forms and the sender
   by its known aliases. Images have no text layer and get no highlights; "Not on page" is
   only said when the file has text at all.
+- Page rendering for the vision model and Tesseract accepts images as well as PDFs (photos are inbox documents too; PDFium answered "Data format error" for them). Photos are turned upright from EXIF and brought down to an A4 page's long side at 150 DPI. A PDF PDFium refuses is rewritten through pypdf (non-strict) and tried once more, which recovers junk before the header and broken xref tables that pdf.js repairs in the preview; thumbnails use the same path.

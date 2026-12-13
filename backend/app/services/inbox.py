@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
-import pypdfium2 as pdfium
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import ColumnElement, and_, func, or_
 from sqlmodel import Session, select
@@ -47,7 +46,12 @@ from app.services import (
 from app.services.audit import Actor
 from app.services.connections import ResolvedStep
 from app.services.errors import AppError, NotFoundError, ValidationError
-from app.services.extraction import PDF_MIME, PDFIUM_LOCK, extension_of
+from app.services.extraction import (
+    PDF_MIME,
+    RenderUnavailable,
+    extension_of,
+    open_pdf,
+)
 from app.services.paths import is_within, normalize_path
 from app.services.webdav import WebDavService, parent_of
 
@@ -562,14 +566,10 @@ def _first_page(data: bytes, is_image: bool) -> Image.Image | None:
                 opened.load()
                 copied: Image.Image = opened.copy()
                 return copied
-        except (UnidentifiedImageError, OSError):
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
             return None
-    with PDFIUM_LOCK:
-        try:
-            pdf = pdfium.PdfDocument(data)
-        except Exception:  # noqa: BLE001 - pdfium raises assorted types on a bad file
-            return None
-        try:
+    try:
+        with open_pdf(data, max_pages=1) as pdf:
             if len(pdf) == 0:
                 return None
             page_ = pdf[0]
@@ -579,8 +579,8 @@ def _first_page(data: bytes, is_image: bool) -> Image.Image | None:
             # to_pil() may share PDFium's bitmap memory; the copy outlives the bitmap.
             rendered: Image.Image = page_.render(scale=scale).to_pil().copy()
             return rendered
-        finally:
-            pdf.close()
+    except RenderUnavailable:
+        return None
 
 
 # --- bulk actions ------------------------------------------------------------------------

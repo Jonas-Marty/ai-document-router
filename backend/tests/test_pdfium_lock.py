@@ -66,3 +66,24 @@ def test_page_renders_and_thumbnails_share_the_lock(detector: _OverlapDetector) 
         list(pool.map(work, range(12)))
 
     assert not detector.overlapped
+
+
+def test_a_pdf_repair_runs_outside_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """pypdf's repair of a large damaged file is slow; holding the lock through it would
+    stall every other render and thumbnail."""
+    held: list[bool] = []
+
+    def refuse(_data: bytes) -> Any:
+        raise extraction.pdfium.PdfiumError("Data format error")
+
+    def rewrite(_data: bytes, _max_pages: int) -> bytes:
+        held.append(extraction.PDFIUM_LOCK.locked())
+        raise ValueError("unrepairable")
+
+    monkeypatch.setattr(extraction.pdfium, "PdfDocument", refuse)
+    monkeypatch.setattr(extraction, "_rewrite", rewrite)
+
+    with pytest.raises(extraction.RenderUnavailable):
+        extraction.render_pages(b"%PDF-1.4 damaged")
+
+    assert held == [False]
