@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsDesktop, useIsWide } from "@/hooks/useBreakpoint";
+import { useCashflowLinkRetry } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
@@ -46,7 +47,7 @@ import { useUndoFiling } from "@/hooks/useUndoFiling";
 import { HIGHLIGHT_FIELDS, type HighlightField } from "@/lib/fieldMatch";
 import { tidyFolderPath } from "@/lib/folderPath";
 import { ApiError } from "@/services/api/errors";
-import type { Document, RoutedResponse } from "@/services/api/types";
+import type { CashflowLinkResult, Document, RoutedResponse } from "@/services/api/types";
 
 /** The review field an element edits, by the ids ReviewForm gives its inputs. */
 function highlightFieldOf(element: EventTarget): HighlightField | null {
@@ -68,6 +69,7 @@ export default function ReviewPage() {
   const [listOpen, setListOpen] = useState(false);
   const { list, document, currentId } = review;
   const { offerUndo } = useUndoFiling();
+  const offerLinkRetry = useCashflowLinkRetry();
 
   // SPEC 8.8: a reload or a shared link lands on the same document, so the URL names the
   // current one as soon as there is one.
@@ -131,6 +133,7 @@ export default function ReviewPage() {
         document={document.data}
         review={review}
         onFiled={offerUndo}
+        onLinkFailed={offerLinkRetry}
       />
     );
   }
@@ -203,11 +206,14 @@ function DocumentReview({
   document,
   review,
   onFiled,
+  onLinkFailed,
 }: {
   document: Document;
   review: ReturnType<typeof useReviewList>;
   /** Offers Undo for what was just filed (useUndoFiling). */
   onFiled: (response: RoutedResponse, message: string) => void;
+  /** Offers Retry for a Cash-Flow link that failed after filing (useCashflowLinkRetry). */
+  onLinkFailed: (documentId: string, failed: CashflowLinkResult, description: string) => void;
 }) {
   const isDesktop = useIsDesktop();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -274,7 +280,14 @@ function DocumentReview({
       },
       {
         onSuccess: (response) => {
-          onFiled(response, `Moved to ${response.history_entry.final_folder_path}`);
+          const linked = response.cashflow_link?.status === "linked";
+          onFiled(
+            response,
+            `Moved to ${response.history_entry.final_folder_path}${linked ? " and linked in Cash-Flow" : ""}`,
+          );
+          if (response.cashflow_link?.status === "failed") {
+            onLinkFailed(document.id, response.cashflow_link, values.cashflowDescription);
+          }
           moveOn();
         },
         onError: (error) => {
@@ -395,6 +408,7 @@ function DocumentReview({
       isTrashing={trashMutation.isPending}
       approveError={approveError}
       onApprove={submitApprove}
+      willLink={values.cashflowTransactionId !== ""}
       onLater={handleLater}
       onTrash={handleTrash}
     />

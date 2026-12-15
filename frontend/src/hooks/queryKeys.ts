@@ -1,4 +1,8 @@
-import type { InboxQuery } from "@/services/api/types";
+import type {
+  CashflowCandidatesQuery,
+  CashflowSearchQuery,
+  InboxQuery,
+} from "@/services/api/types";
 
 /** Central query-key factory. One source of truth so invalidation calls can't drift out of
  * sync with the keys queries actually use. */
@@ -28,6 +32,13 @@ export const queryKeys = {
   aiCostAnalyses: (start: string, end: string) => ["ai", "costs", start, end, "analyses"] as const,
   settings: ["settings"] as const,
   nextcloud: ["settings", "nextcloud"] as const,
+  cashflowSettings: ["settings", "cashflow"] as const,
+  // Prefix of every Cash-Flow read, for refetching them all after the connection changes.
+  cashflow: ["cashflow"] as const,
+  cashflowAccounts: ["cashflow", "accounts"] as const,
+  cashflowCandidates: (documentId: string, params: CashflowCandidatesQuery) =>
+    ["cashflow", "candidates", documentId, params] as const,
+  cashflowSearch: (params: CashflowSearchQuery) => ["cashflow", "search", params] as const,
   aiEndpoints: ["ai", "endpoints"] as const,
   endpointStatuses: ["ai", "endpoints", "status"] as const,
   configurations: ["configurations"] as const,

@@ -22,6 +22,15 @@ import type {
   AuthUser,
   BuiltinPrompts,
   BulkTrashResponse,
+  CashflowAccount,
+  CashflowCandidates,
+  CashflowCandidatesQuery,
+  CashflowConnectionWrite,
+  CashflowLinkResult,
+  CashflowSearchQuery,
+  CashflowSettings,
+  CashflowSettingsWrite,
+  CashflowTransaction,
   Configuration,
   ConfigurationPreviewCall,
   ConfigurationStepName,
@@ -97,6 +106,21 @@ export interface ApiClient {
   getNextcloud(): Promise<NextcloudConnection>;
   updateNextcloud(body: NextcloudWrite): Promise<NextcloudConnection>;
   testNextcloud(body: NextcloudWrite): Promise<void>;
+  getCashflowSettings(): Promise<CashflowSettings>;
+  updateCashflowSettings(body: CashflowSettingsWrite): Promise<CashflowSettings>;
+  disconnectCashflow(): Promise<CashflowSettings>;
+  testCashflow(body: CashflowConnectionWrite): Promise<{ account_count: number }>;
+  getCashflowAccounts(): Promise<CashflowAccount[]>;
+  searchCashflowTransactions(params: CashflowSearchQuery): Promise<CashflowTransaction[]>;
+  getCashflowCandidates(
+    documentId: string,
+    params: CashflowCandidatesQuery,
+  ): Promise<CashflowCandidates>;
+  linkToCashflow(
+    documentId: string,
+    transactionId: string,
+    description?: string | null,
+  ): Promise<CashflowLinkResult>;
   listAiModels(body: AiModelsRequest): Promise<AiModelsResponse>;
   getAiUsage(start: string, end: string): Promise<AiUsageReport>;
   getAiCosts(start: string, end: string): Promise<CostReport>;
@@ -286,6 +310,60 @@ export class HttpApiClient implements ApiClient {
 
   testNextcloud(body: NextcloudWrite): Promise<void> {
     return this.request<void>("POST", "/settings/nextcloud/test", body);
+  }
+
+  getCashflowSettings(): Promise<CashflowSettings> {
+    return this.request<CashflowSettings>("GET", "/settings/cashflow");
+  }
+
+  updateCashflowSettings(body: CashflowSettingsWrite): Promise<CashflowSettings> {
+    return this.request<CashflowSettings>("PUT", "/settings/cashflow", body);
+  }
+
+  disconnectCashflow(): Promise<CashflowSettings> {
+    return this.request<CashflowSettings>("DELETE", "/settings/cashflow");
+  }
+
+  testCashflow(body: CashflowConnectionWrite): Promise<{ account_count: number }> {
+    return this.request<{ account_count: number }>("POST", "/settings/cashflow/test", body);
+  }
+
+  async getCashflowAccounts(): Promise<CashflowAccount[]> {
+    const response = await this.request<{ accounts: CashflowAccount[] }>(
+      "GET",
+      "/cashflow/accounts",
+    );
+    return response.accounts;
+  }
+
+  async searchCashflowTransactions(params: CashflowSearchQuery): Promise<CashflowTransaction[]> {
+    const response = await this.request<{ transactions: CashflowTransaction[] }>(
+      "GET",
+      `/cashflow/transactions${query({ ...params })}`,
+    );
+    return response.transactions;
+  }
+
+  getCashflowCandidates(
+    documentId: string,
+    params: CashflowCandidatesQuery,
+  ): Promise<CashflowCandidates> {
+    return this.request<CashflowCandidates>(
+      "GET",
+      `/documents/${encodeURIComponent(documentId)}/cashflow/candidates${query({ ...params })}`,
+    );
+  }
+
+  linkToCashflow(
+    documentId: string,
+    transactionId: string,
+    description?: string | null,
+  ): Promise<CashflowLinkResult> {
+    return this.request<CashflowLinkResult>(
+      "POST",
+      `/documents/${encodeURIComponent(documentId)}/cashflow/link`,
+      { transaction_id: transactionId, description: description ?? null },
+    );
   }
 
   getAiUsage(start: string, end: string): Promise<AiUsageReport> {

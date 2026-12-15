@@ -884,7 +884,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/documents/dismiss-former` | `{ folder }` | `{ dismissed: number }` — the open documents waiting in that former watch folder (6.4c) |
 | POST | `/documents/estimate` | `{ document_ids, configuration_id }` | `AnalysisEstimate` (6.4b) |
 | GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime |
-| POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4) | `{ document, history_entry }` |
+| POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4); optional `cashflow_transaction_id` (+ `cashflow_description`) links the filed document to that Cash-Flow transaction (6.4d) | `{ document, history_entry, cashflow_link }` — `cashflow_link` is null unless linking was asked; a failed link is `{ status: "failed", message }`, never a failed approve |
 | POST | `/documents/{id}/skip` | — | `{ document }` |
 | POST | `/documents/{id}/trash` | — | `{ document, history_entry }` |
 | POST | `/documents/retry-failed` | — | `{ retried: number }` — every failed proposal of an open document goes back to `pending` |
@@ -945,6 +945,14 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/auth/logout` | — | 204, clears the cookie |
 | GET | `/auth/oidc/login` | — | 303 to the provider |
 | GET | `/auth/oidc/callback` | — | 303 back into the app, or to `/login?error=…` |
+| GET | `/settings/cashflow` | — | `{ base_url, token_set, days_before, days_after, preselect, close_amounts, account_ids }` — never the token |
+| PUT | `/settings/cashflow` | same, plus `token?` (blank keeps the stored one) | as GET |
+| DELETE | `/settings/cashflow` | — | as GET, disconnected |
+| POST | `/settings/cashflow/test` | `{ base_url, token? }` — what is typed | `{ account_count }` |
+| GET | `/cashflow/accounts` | — | `{ accounts: [{ id, name, currency_code }] }` |
+| GET | `/cashflow/transactions?from=&to=&q=&amount=` | — | `{ transactions }` — search for the review's Search sheet |
+| GET | `/documents/{id}/cashflow/candidates?amount=&currency=&document_date=&due_date=&sender=` | — | `{ connected, window_from, window_to, candidates: [{ transaction, match, days_from_document, linked_before }], preselected_id }` (6.4d) |
+| POST | `/documents/{id}/cashflow/link` | `{ transaction_id, description? }` | `{ status: "linked", transaction_id }` — Retry after a failed link; only a filed document |
 
 **Errors:** non-2xx returns `{ "error": { "code": string, "message": string } }`. `message`
 is written for a human and is displayed verbatim in the UI. Codes used:
@@ -1347,6 +1355,31 @@ calls with the same feature and model (any model of that feature when the model 
 times the documents. Cost uses the model's price; unknown when either is missing.
 
 **Connection status.** Every connection probed (6.3a) in parallel, result kept a minute.
+
+### 6.4d Cash-Flow (`services/cashflow.py`)
+
+Cash-Flow is the owner's own personal finance app (Jonas-Marty/cash-flow-jm). Connected in
+Settings with its URL and an API token (Fernet-encrypted, write-only like the app password),
+the review suggests the transaction a document belongs to and approve links the filed file to it.
+
+- **Reading.** The filing call also returns `amount`, `currency` and `due_date` (6.3). They are
+  never part of the name, are stored on the proposal, and a value that does not read is dropped
+  rather than failing the proposal. The review shows them as Amount and Due date fields, only
+  while Cash-Flow is connected.
+- **Suggesting** happens when the review opens, not at analysis, so a payment booked after the
+  scan still shows. Matching is code, as in Cash-Flow's own statement import: the amount must
+  agree to the cent, inside a window from `days_before` before the document date to
+  `days_after` after it (or the due date, when later). The same figure in another currency is
+  not exact. With no exact match and `close_amounts` on, amounts within 3% are offered as
+  "close". Ranking: exact first, then a payee linked before for the same sender, then how
+  much the description reads like the sender, then nearness in amount and date. A single exact
+  match is preselected when `preselect` is on; otherwise "Don't link" is.
+- **Linking** runs after the move has committed: the file's `oc:fileid` is read by PROPFIND and
+  `POST /api/public/attachments` gets the `/f/<fileid>` permalink, the file id and the path. A
+  failure is reported in the approve response and offered for retry; it never undoes the filing.
+  Each link is remembered (`cashflow_link`) with the sender and the transaction's description.
+- Cash-Flow needs `GET /api/public/transactions` and an attachments endpoint that accepts
+  `external_id` idempotently (cash-flow-jm issue #8).
 
 ### 6.4c Former watch folders (`services/inbox.py`)
 
@@ -1763,7 +1796,7 @@ nothing can run; only the total on phones. Absent while idle. Links to To analys
 ### 8.7 Settings
 
 One form per section, save disabled until dirty, `Discard changes` alongside, unsaved-changes
-navigation guard. Sections: Folders (watch folder, allowed roots list, trash folder), Naming (pattern +
+navigation guard. Sections: Nextcloud, Cash-Flow (6.4d), Folders (watch folder, allowed roots list, trash folder), Naming (pattern +
 hint, with a live regex validity check), AI endpoints, Analysis (documents per tick), OCR,
 Display (date format).
 Which models read and file, with what prompts, is a configuration (8.13), not a setting.

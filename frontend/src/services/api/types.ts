@@ -17,9 +17,19 @@ export interface NameFields {
   number: string | null;
 }
 
+/** What the document asks to be paid. Never part of the name: it only feeds the Cash-Flow
+ * suggestions. */
+export interface Payment {
+  amount: string | null; // decimal string, "79.90"
+  currency: string | null; // ISO code
+  due_date: string | null; // "YYYY-MM-DD"
+}
+
 export interface AIProposal {
   suggested_name: string; // no extension; assembled from document_date + fields
   fields: NameFields | null; // null: a whole name from before fields existed
+  // Null when the document shows no amount, and on proposals from before it was read.
+  payment?: Payment | null;
   target_folder_path: string;
   document_date: string | null; // "YYYY-MM-DD"
   confidence_score: number; // 0.0-1.0
@@ -215,6 +225,9 @@ export interface EndpointStatus {
 export type ApproveRequest = {
   final_folder_path: string;
   document_date: string | null;
+  // Link the filed document to this Cash-Flow transaction once it has moved.
+  cashflow_transaction_id?: string | null;
+  cashflow_description?: string | null;
 } & (
   | {
       name_fields: NameFields;
@@ -240,6 +253,90 @@ export interface HistoryEntry {
 export interface RoutedResponse {
   document: Document;
   history_entry: HistoryEntry;
+  // How linking to Cash-Flow went, when approve was asked to link. A failure never undoes
+  // the filing.
+  cashflow_link?: CashflowLinkResult | null;
+}
+
+export interface CashflowLinkResult {
+  status: "linked" | "failed";
+  transaction_id: string;
+  message: string | null;
+}
+
+/** The Cash-Flow connection. The token is write-only (CLAUDE.md rule 5). */
+export interface CashflowSettings {
+  base_url: string;
+  token_set: boolean;
+  days_before: number;
+  days_after: number;
+  preselect: boolean;
+  close_amounts: boolean;
+  account_ids: string[]; // empty: every account
+}
+
+export interface CashflowSettingsWrite {
+  base_url: string;
+  token?: string | null; // blank keeps the stored token
+  days_before: number;
+  days_after: number;
+  preselect: boolean;
+  close_amounts: boolean;
+  account_ids: string[];
+}
+
+export interface CashflowConnectionWrite {
+  base_url: string;
+  token?: string | null;
+}
+
+export interface CashflowAccount {
+  id: string;
+  name: string;
+  currency_code: string | null;
+}
+
+export interface CashflowTransaction {
+  id: string;
+  occurred_on: string; // "YYYY-MM-DD"
+  amount: string; // decimal string, positive
+  type: string; // "expense", "income", "transfer"
+  description: string | null;
+  note: string | null;
+  account_name: string | null;
+  category_name: string | null;
+  currency_code: string | null;
+  attachment_count: number;
+}
+
+export interface CashflowCandidate {
+  transaction: CashflowTransaction;
+  match: "exact" | "close";
+  days_from_document: number | null; // negative when paid before the document's date
+  linked_before: boolean; // this sender's documents were linked to this payee before
+}
+
+export interface CashflowCandidates {
+  connected: boolean; // false: no Cash-Flow connected, so no panel
+  window_from: string | null;
+  window_to: string | null;
+  candidates: CashflowCandidate[];
+  preselected_id: string | null;
+}
+
+export interface CashflowCandidatesQuery {
+  amount: string;
+  currency?: string;
+  document_date?: string;
+  due_date?: string;
+  sender?: string;
+}
+
+export interface CashflowSearchQuery {
+  from: string;
+  to: string;
+  q?: string;
+  amount?: string;
 }
 
 export interface RevertResponse {

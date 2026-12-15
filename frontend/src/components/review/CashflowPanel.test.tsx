@@ -1,0 +1,205 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { FormProvider, useForm } from "react-hook-form";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/services/api/errors";
+import type {
+  CashflowCandidate,
+  CashflowCandidates,
+  CashflowTransaction,
+} from "@/services/api/types";
+import { CashflowPanel } from "./CashflowPanel";
+import { formValuesFor, type ReviewFormValues } from "./reviewFormSchema";
+
+vi.mock("@/services/api/client", () => ({
+  apiClient: {
+    getSettings: vi.fn(),
+    getCashflowCandidates: vi.fn(),
+    searchCashflowTransactions: vi.fn(),
+  },
+}));
+
+import { apiClient } from "@/services/api/client";
+
+function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction {
+  return {
+    id: "t1",
+    occurred_on: "2026-11-12",
+    amount: "79.90",
+    type: "expense",
+    description: "SWISSCOM (SCHWEIZ) AG",
+    note: null,
+    account_name: "ZKB Privatkonto",
+    category_name: "Telefon",
+    currency_code: "CHF",
+    attachment_count: 0,
+    ...overrides,
+  };
+}
+
+function candidate(overrides: Partial<CashflowTransaction> = {}): CashflowCandidate {
+  return {
+    transaction: transaction(overrides),
+    match: "exact",
+    days_from_document: 13,
+    linked_before: false,
+  };
+}
+
+function answer(overrides: Partial<CashflowCandidates> = {}): CashflowCandidates {
+  return {
+    connected: true,
+    window_from: "2026-10-27",
+    window_to: "2026-12-14",
+    candidates: [candidate()],
+    preselected_id: "t1",
+    ...overrides,
+  };
+}
+
+let latest: ReviewFormValues | null = null;
+
+function Harness({ amount = "79.90", children }: { amount?: string; children?: ReactNode }) {
+  const methods = useForm<ReviewFormValues>({
+    defaultValues: {
+      ...formValuesFor(null),
+      documentDate: "2026-10-30",
+      sender: "Swisscom",
+      amount,
+      currency: "CHF",
+    },
+  });
+  latest = methods.watch();
+  return (
+    <FormProvider {...methods}>
+      <CashflowPanel documentId="doc-1" />
+      {children}
+    </FormProvider>
+  );
+}
+
+function renderPanel(amount?: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.mocked(apiClient.getSettings).mockResolvedValue({
+    allowed_root_folders: [],
+    trash_folder_path: "",
+    watch_folder_path: "",
+    filename_pattern: null,
+    filename_pattern_hint: null,
+    store_ocr_text: true,
+    proposal_batch_size: 10,
+    auto_analyse: true,
+    date_format: "dd.MM.yyyy",
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <Harness amount={amount} />
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  vi.clearAllMocks();
+  latest = null;
+});
+
+describe("CashflowPanel", () => {
+  it("asks with the form's amount, date and sender, and preselects a single exact match", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(answer());
+    renderPanel();
+
+    expect(await screen.findByText("SWISSCOM (SCHWEIZ) AG")).toBeInTheDocument();
+    expect(apiClient.getCashflowCandidates).toHaveBeenCalledWith("doc-1", {
+      amount: "79.90",
+      currency: "CHF",
+      document_date: "2026-10-30",
+      sender: "Swisscom",
+    });
+    expect(screen.getByRole("radio", { name: /SWISSCOM/ })).toBeChecked();
+    expect(screen.getByText("13 days later · Exact amount")).toBeInTheDocument();
+    await waitFor(() => expect(latest?.cashflowTransactionId).toBe("t1"));
+    expect(latest?.cashflowDescription).toBe("SWISSCOM (SCHWEIZ) AG");
+  });
+
+  it("leaves Don't link chosen when nothing is preselected, and links what is picked", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({
+        candidates: [candidate(), candidate({ id: "t2", description: "Coop Pronto" })],
+        preselected_id: null,
+      }),
+    );
+    renderPanel();
+
+    expect(await screen.findByText("2 payments of CHF 79.90")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Don't link" })).toBeChecked();
+    expect(latest?.cashflowTransactionId).toBe("");
+
+    await userEvent.click(screen.getByRole("radio", { name: /Coop Pronto/ }));
+    expect(latest?.cashflowTransactionId).toBe("t2");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Don't link" }));
+    expect(latest?.cashflowTransactionId).toBe("");
+  });
+
+  it("says when the bill has not been paid yet", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [], preselected_id: null }),
+    );
+    renderPanel();
+    expect(
+      await screen.findByText("No payment of CHF 79.90 since 27.10.2026 yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows nothing without Cash-Flow connected", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue({
+      connected: false,
+      window_from: null,
+      window_to: null,
+      candidates: [],
+      preselected_id: null,
+    });
+    const { container } = renderPanel();
+    await waitFor(() => expect(apiClient.getCashflowCandidates).toHaveBeenCalled());
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  it("asks nothing without an amount", async () => {
+    const { container } = renderPanel("");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(apiClient.getCashflowCandidates).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows why Cash-Flow could not be asked, with a way to try again", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockRejectedValue(
+      new ApiError("cashflow_unreachable", "Can't reach Cash-Flow.", 503),
+    );
+    renderPanel();
+    expect(await screen.findByText("Can't reach Cash-Flow.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("marks a close amount and a transaction that already has a document", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({
+        candidates: [
+          {
+            ...candidate({ amount: "80.15", attachment_count: 1 }),
+            match: "close",
+            days_from_document: -2,
+            linked_before: true,
+          },
+        ],
+        preselected_id: null,
+      }),
+    );
+    renderPanel();
+    expect(await screen.findByText("2 days before · Close amount")).toBeInTheDocument();
+    expect(screen.getByText("Linked to Swisscom before")).toBeInTheDocument();
+    expect(screen.getByText("Already has 1 document")).toBeInTheDocument();
+    expect(screen.getByText("−80.15")).toBeInTheDocument();
+  });
+});

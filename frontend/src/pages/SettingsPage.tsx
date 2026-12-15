@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { AiEndpointsSection } from "@/components/settings/AiEndpointsSection";
 import { AnalysisSection } from "@/components/settings/AnalysisSection";
+import { CashflowSection } from "@/components/settings/CashflowSection";
 import { DisplaySection } from "@/components/settings/DisplaySection";
 import { FoldersSection } from "@/components/settings/FoldersSection";
 import { NamingSection } from "@/components/settings/NamingSection";
@@ -14,6 +15,7 @@ import { ApiError } from "@/services/api/errors";
 
 type SectionName =
   | "nextcloud"
+  | "cashflow"
   | "folders"
   | "naming"
   | "endpoints"
@@ -25,6 +27,7 @@ export default function SettingsPage() {
   const settings = useSettings();
   const [dirtySections, setDirtySections] = useState<Record<SectionName, boolean>>({
     nextcloud: false,
+    cashflow: false,
     folders: false,
     naming: false,
     endpoints: false,
@@ -38,6 +41,10 @@ export default function SettingsPage() {
 
   const onNextcloudDirtyChange = useCallback(
     (dirty: boolean) => setDirtySections((prev) => ({ ...prev, nextcloud: dirty })),
+    [],
+  );
+  const onCashflowDirtyChange = useCallback(
+    (dirty: boolean) => setDirtySections((prev) => ({ ...prev, cashflow: dirty })),
     [],
   );
   const onFoldersDirtyChange = useCallback(
@@ -82,6 +89,7 @@ export default function SettingsPage() {
       ) : settings.data ? (
         <>
           <NextcloudSection onDirtyChange={onNextcloudDirtyChange} />
+          <CashflowSection onDirtyChange={onCashflowDirtyChange} />
           <FoldersSection settings={settings.data} onDirtyChange={onFoldersDirtyChange} />
           <NamingSection settings={settings.data} onDirtyChange={onNamingDirtyChange} />
           <AiEndpointsSection onDirtyChange={onEndpointsDirtyChange} />

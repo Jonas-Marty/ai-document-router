@@ -15,6 +15,7 @@ from app.schemas import (
     RetriedResponse,
     RoutedResponse,
 )
+from app.services import cashflow as cashflow_service
 from app.services import documents as documents_service
 from app.services import router as router_service
 from app.services.audit import Actor
@@ -125,9 +126,22 @@ def approve_document(
         remember_account=payload.remember_account,
         actor=Actor.from_user(user),
     )
+    cashflow_link = None
+    if payload.cashflow_transaction_id:
+        cashflow_link = cashflow_service.link_after_filing(
+            session,
+            webdav,
+            app_settings,
+            document.id,
+            payload.cashflow_transaction_id,
+            description=payload.cashflow_description,
+            actor=Actor.from_user(user),
+        )
+        session.refresh(document)
     return RoutedResponse(
         document=documents_service.to_read_schema(session, document),
         history_entry=HistoryEntryRead.from_model(entry),
+        cashflow_link=cashflow_link,
     )
 
 
