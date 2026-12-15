@@ -397,16 +397,27 @@ class TestCandidates:
         assert route.call_count == 1
 
     @respx.mock
-    def test_the_same_figure_in_another_currency_is_not_exact(
+    def test_another_currency_is_neither_exact_nor_close(
         self, session: Session, app_settings: AppSettings
     ) -> None:
-        respx.get(f"{CF}/api/public/transactions").respond(
-            json={"transactions": [tx("eur", 79.9, currency="EUR")]}
+        respx.get(f"{CF}/api/public/transactions").mock(
+            side_effect=[
+                httpx.Response(200, json={"transactions": [tx("eur", 79.9, currency="EUR")]}),
+                httpx.Response(
+                    200,
+                    json={
+                        "transactions": [
+                            tx("eur", 79.9, currency="EUR"),
+                            tx("chf", 80.5, currency="CHF"),
+                        ]
+                    },
+                ),
+            ]
         )
         document = make_document(session)
         result = cashflow_service.candidates(session, app_settings, document.id, FACTS)
         assert result.preselected_id is None
-        assert [c.match for c in result.candidates] == ["close"]
+        assert [(c.transaction.id, c.match) for c in result.candidates] == [("chf", "close")]
 
     @respx.mock
     def test_the_payee_linked_before_for_this_sender_ranks_first(

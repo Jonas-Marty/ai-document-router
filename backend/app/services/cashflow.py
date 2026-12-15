@@ -456,7 +456,7 @@ def candidates(
             account_ids=account_ids,
             client=client,
         )
-        close = nearby
+        close = [tx for tx in nearby if _same_currency(facts.currency, tx.currency_code)]
 
     known = _descriptions_linked_before(session, settings.user_id, facts.sender)
     ranked = sorted(
