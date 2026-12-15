@@ -79,11 +79,24 @@ export function CashflowSection({ onDirtyChange }: { onDirtyChange: (dirty: bool
     };
   }
 
-  function onSubmit(form: CashflowFormValues) {
-    if (!tokenSet && !form.token.trim()) {
+  /** The server only sends the saved token to the URL it was saved with (it would hand it to
+   * any server otherwise), so a changed URL needs the token typed again. */
+  function tokenMissing(form: CashflowFormValues): boolean {
+    if (form.token.trim()) return false;
+    if (!tokenSet) {
       setError("token", { message: "Enter an API token." });
-      return;
+      return true;
     }
+    const saved = (cashflow.data?.base_url ?? "").replace(/\/+$/, "");
+    if (form.base_url.trim().replace(/\/+$/, "") !== saved) {
+      setError("token", { message: "Enter the API token again for a different Cash-Flow URL." });
+      return true;
+    }
+    return false;
+  }
+
+  function onSubmit(form: CashflowFormValues) {
+    if (tokenMissing(form)) return;
     test.reset();
     update.mutate(toBody(form), {
       onSuccess: (saved) => reset(formValuesOf(saved), { keepDirtyValues: false }),
@@ -95,6 +108,7 @@ export function CashflowSection({ onDirtyChange }: { onDirtyChange: (dirty: bool
 
   function onTest() {
     const form = getValues();
+    if (tokenMissing(form)) return;
     const token = form.token.trim();
     test.mutate({ base_url: form.base_url.trim(), ...(token ? { token } : {}) });
   }

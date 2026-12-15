@@ -233,15 +233,49 @@ class TestSettings:
             )
 
     @respx.mock
-    def test_test_uses_the_typed_url_and_the_stored_token(self, app_settings: AppSettings) -> None:
-        route = respx.get("https://typed.example.com/api/public/accounts").respond(
+    def test_test_uses_the_stored_token_for_the_saved_url(self, app_settings: AppSettings) -> None:
+        route = respx.get(f"{CF}/api/public/accounts").respond(
             json={"accounts": [{"id": "a", "name": "ZKB"}, {"id": "b", "name": "Revolut"}]}
         )
-        count = cashflow_service.test_connection(
-            app_settings, CashflowConnectionWrite(base_url="https://typed.example.com")
-        )
+        count = cashflow_service.test_connection(app_settings, CashflowConnectionWrite(base_url=CF))
         assert count == 2
         assert route.calls.last.request.headers["Authorization"] == "Bearer cfjm_secret"
+
+    @respx.mock
+    def test_test_never_sends_the_stored_token_to_a_new_url(
+        self, app_settings: AppSettings
+    ) -> None:
+        route = respx.get("https://typed.example.com/api/public/accounts").respond(
+            json={"accounts": []}
+        )
+        with pytest.raises(ValidationError, match="token again"):
+            cashflow_service.test_connection(
+                app_settings, CashflowConnectionWrite(base_url="https://typed.example.com")
+            )
+        assert not route.called
+
+    @respx.mock
+    def test_test_sends_a_typed_token_to_a_new_url(self, app_settings: AppSettings) -> None:
+        route = respx.get("https://typed.example.com/api/public/accounts").respond(
+            json={"accounts": []}
+        )
+        cashflow_service.test_connection(
+            app_settings,
+            CashflowConnectionWrite(base_url="https://typed.example.com", token="cfjm_new"),
+        )
+        assert route.calls.last.request.headers["Authorization"] == "Bearer cfjm_new"
+
+    def test_saving_a_new_url_needs_the_token_again(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        with pytest.raises(ValidationError, match="token again"):
+            cashflow_service.update_settings(
+                session,
+                app_settings,
+                CashflowSettingsWrite(base_url="https://typed.example.com"),
+                actor=ACTOR,
+            )
+        assert app_settings.cashflow_base_url == CF
 
     @respx.mock
     def test_a_refused_token_says_so(self, app_settings: AppSettings) -> None:

@@ -1,4 +1,3 @@
-
 """Cash-Flow, the owner's personal finance app: finding the transaction a document belongs
 to, and linking the filed document to it.
 
@@ -158,6 +157,7 @@ def update_settings(
     token = (payload.token or "").strip()
     if not token and settings.cashflow_token_encrypted is None:
         raise ValidationError("Enter an API token. Create one in Cash-Flow under Settings.")
+    _require_token_for_new_url(settings, base_url, token)
     for value, label in ((payload.days_before, "Days before"), (payload.days_after, "Days after")):
         if not 0 <= value <= MAX_WINDOW_DAYS:
             raise ValidationError(f"{label} must be between 0 and {MAX_WINDOW_DAYS}.")
@@ -204,14 +204,24 @@ def test_connection(
 ) -> int:
     """Sign in with what is typed, not what is saved; a blank token means the stored one.
     Returns how many accounts Cash-Flow listed."""
+    base_url = _validate_url(payload.base_url)
     token = (payload.token or "").strip()
+    _require_token_for_new_url(settings, base_url, token)
     if not token:
         stored = connection_for(settings)
         token = stored.token if stored else ""
     if not token:
         raise ValidationError("Enter an API token to test.")
-    connection = Connection(base_url=_validate_url(payload.base_url), token=token)
+    connection = Connection(base_url=base_url, token=token)
     return len(list_accounts(connection, client=client))
+
+
+def _require_token_for_new_url(settings: AppSettings, base_url: str, token: str) -> None:
+    """The stored token only ever goes to the URL it was saved with: otherwise anyone who can
+    reach this form could point it at their own server and read the token (rule 5)."""
+    saved = settings.cashflow_base_url
+    if not token and settings.cashflow_token_encrypted is not None and base_url != saved:
+        raise ValidationError("Enter the API token again for a different Cash-Flow URL.")
 
 
 def _validate_url(url: str) -> str:

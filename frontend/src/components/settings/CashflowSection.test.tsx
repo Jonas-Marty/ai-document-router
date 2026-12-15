@@ -70,6 +70,20 @@ describe("CashflowSection", () => {
     });
   });
 
+  it("asks for the token again before sending it to a different URL", async () => {
+    renderSection(connected);
+    const url = await screen.findByLabelText("Server URL");
+    await userEvent.clear(url);
+    await userEvent.type(url, "https://elsewhere.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(
+      await screen.findByText("Enter the API token again for a different Cash-Flow URL."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(apiClient.testCashflow).not.toHaveBeenCalled();
+    expect(apiClient.updateCashflowSettings).not.toHaveBeenCalled();
+  });
+
   it("asks for a token on the first connection", async () => {
     renderSection({ ...connected, base_url: "", token_set: false });
     await userEvent.type(await screen.findByLabelText("Server URL"), "https://cash.example.com");
