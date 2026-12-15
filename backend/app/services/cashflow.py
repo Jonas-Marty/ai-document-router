@@ -1,3 +1,4 @@
+
 """Cash-Flow, the owner's personal finance app: finding the transaction a document belongs
 to, and linking the filed document to it.
 
@@ -11,6 +12,7 @@ The token is Fernet-encrypted like the Nextcloud app password and never returned
 """
 
 import difflib
+import hashlib
 import logging
 import re
 from collections.abc import Iterator, Mapping
@@ -543,6 +545,10 @@ def _descriptions_linked_before(session: Session, user_id: str, sender: str | No
 # -- linking ----------------------------------------------------------------------------
 
 
+def _path_key(path: str) -> str:
+    return "path:" + hashlib.sha256(path.encode()).hexdigest()
+
+
 def link_document(
     session: Session,
     webdav: WebDavService,
@@ -556,8 +562,9 @@ def link_document(
 ) -> CashflowLink:
     """Attach a filed document to a Cash-Flow transaction, by Nextcloud's permalink.
 
-    Safe to repeat: Cash-Flow returns the existing attachment for the same file id rather than
-    adding a second one, so Retry after a timeout cannot double the link.
+    Safe to repeat: Cash-Flow returns the existing attachment for the same external id (the
+    file id, or the path when the server reports none) rather than adding a second one, so
+    Retry after a timeout cannot double the link.
 
     `description` is the transaction's as the review screen showed it. It is only remembered
     to rank the same payee first for this sender next time, so trusting the client with it
@@ -579,7 +586,10 @@ def link_document(
             "link_url": nextcloud_link(settings.webdav_base_url, path, file_id),
             "display_name": name[:255],
             "source": "nextcloud",
-            **({"external_id": file_id} if file_id else {}),
+            # Cash-Flow dedupes on this key, which is what makes Retry safe; a server that
+            # hides the file id still gets a stable key, from the filed path (hashed, as
+            # Cash-Flow caps the key at 100 characters).
+            "external_id": file_id or _path_key(path),
             "external_path": path,
         },
         client=client,

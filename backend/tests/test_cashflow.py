@@ -475,6 +475,28 @@ class TestLinking:
             )
         assert len(session.exec(select(CashflowLink)).all()) == 1
 
+    @respx.mock
+    def test_without_a_file_id_it_still_sends_a_stable_dedupe_key(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        route = respx.post(f"{CF}/api/public/attachments").respond(
+            201, json={"attachment": {"id": "att-1"}}
+        )
+        document = make_document(session, DocumentStatus.moved)
+        keys = []
+        for _ in range(2):
+            cashflow_service.link_document(
+                session,
+                FakeWebDav(file_id=None),  # type: ignore[arg-type]
+                app_settings,
+                document.id,
+                "t1",
+                actor=ACTOR,
+            )
+            keys.append(json.loads(route.calls.last.request.content).get("external_id"))
+        assert keys[0] == keys[1]
+        assert keys[0].startswith("path:") and len(keys[0]) <= 100
+
     def test_without_a_file_id_it_links_the_folder_view(self) -> None:
         url = cashflow_service.nextcloud_link(NEXTCLOUD, "/Finance/a b.pdf", None)
         assert url == "https://cloud.example.com/apps/files/?dir=%2FFinance&scrollto=a%20b.pdf"
