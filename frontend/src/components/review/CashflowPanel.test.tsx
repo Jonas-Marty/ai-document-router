@@ -43,7 +43,7 @@ function candidate(overrides: Partial<CashflowTransaction> = {}): CashflowCandid
   return {
     transaction: transaction(overrides),
     match: "exact",
-    days_from_document: 13,
+    days_from_document: 2,
     linked_before: false,
   };
 }
@@ -118,7 +118,7 @@ describe("CashflowPanel", () => {
       sender: "Swisscom",
     });
     expect(screen.getByRole("radio", { name: /SWISSCOM/ })).toBeChecked();
-    expect(screen.getByText("13 days later · Exact amount")).toBeInTheDocument();
+    expect(screen.getByText("2 days later ·")).toBeInTheDocument();
     await waitFor(() => expect(latest?.cashflowTransactionId).toBe("t1"));
     expect(latest?.cashflowDescription).toBe("SWISSCOM (SCHWEIZ) AG");
   });
@@ -197,9 +197,28 @@ describe("CashflowPanel", () => {
       }),
     );
     renderPanel();
-    expect(await screen.findByText("2 days before · Close amount")).toBeInTheDocument();
+    expect(await screen.findByText("2 days before ·")).toHaveClass("bg-orange-50");
+    expect(screen.getByText("Close amount")).toHaveClass("bg-orange-50");
     expect(screen.getByText("Linked to Swisscom before")).toBeInTheDocument();
     expect(screen.getByText("Already has 1 document")).toBeInTheDocument();
     expect(screen.getByText("−80.15")).toBeInTheDocument();
+  });
+
+  it("marks a payment more than three days from the document in orange, the amount in green", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({
+        candidates: [
+          { ...candidate({ id: "near" }), days_from_document: 3 },
+          { ...candidate({ id: "far" }), days_from_document: 23 },
+        ],
+        preselected_id: null,
+      }),
+    );
+    renderPanel();
+    expect(await screen.findByText("3 days later ·")).toHaveClass("bg-green-50");
+    expect(screen.getByText("23 days later ·")).toHaveClass("bg-orange-50");
+    for (const amount of screen.getAllByText("Exact amount")) {
+      expect(amount).toHaveClass("bg-green-50");
+    }
   });
 });

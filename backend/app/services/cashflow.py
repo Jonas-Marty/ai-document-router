@@ -57,6 +57,9 @@ MAX_WINDOW_DAYS = 365
 # "Close amount": within this share of the document's amount, for fees and rounding.
 CLOSE_AMOUNT_SHARE = Decimal("0.03")
 MAX_CANDIDATES = 8
+# Paid further than this from the document's date, a match is shown but never preselected:
+# an exact amount weeks away is as often another purchase as this one.
+PRESELECT_MAX_DAYS = 3
 SOURCE = "ai-document-router"
 
 
@@ -465,7 +468,13 @@ def candidates(
         [(tx, "exact") for tx in exact] + [(tx, "close") for tx in close],
         key=lambda pair: _rank(pair[0], pair[1], facts, known),
     )[:MAX_CANDIDATES]
-    preselected = exact[0].id if settings.cashflow_preselect and len(exact) == 1 else None
+    preselected = (
+        exact[0].id
+        if settings.cashflow_preselect
+        and len(exact) == 1
+        and _near_document(exact[0], facts.document_date)
+        else None
+    )
     return CashflowCandidatesResponse(
         connected=True,
         window_from=start,
@@ -483,6 +492,12 @@ def candidates(
         ],
         preselected_id=preselected,
     )
+
+
+def _near_document(transaction: Transaction, document_date: date | None) -> bool:
+    if document_date is None:
+        return True
+    return abs((transaction.occurred_on - document_date).days) <= PRESELECT_MAX_DAYS
 
 
 def _same_currency(document_currency: str | None, account_currency: str | None) -> bool:
