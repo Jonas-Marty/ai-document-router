@@ -89,6 +89,7 @@ def update_nextcloud(
     password = payload.password or ""
     if not password and settings.webdav_password_encrypted is None:
         raise ValidationError("Enter an app password. Create one in Nextcloud under Security.")
+    _require_password_for_new_url(settings, base_url, password)
 
     before = {"base_url": settings.webdav_base_url, "username": settings.webdav_username}
     settings.webdav_base_url = base_url
@@ -122,6 +123,8 @@ def test_nextcloud(settings: AppSettings, payload: NextcloudWrite) -> None:
     """Sign in with what is in the form -- typed, not saved, since finding out it is wrong
     is the point. A blank password means the stored one."""
     password = payload.password or ""
+    base_url = _validate_nextcloud_url(payload.base_url)
+    _require_password_for_new_url(settings, base_url, password)
     if not password:
         stored = connection_for(settings)
         password = stored.password if stored else ""
@@ -129,10 +132,20 @@ def test_nextcloud(settings: AppSettings, payload: NextcloudWrite) -> None:
         raise ValidationError("Enter an app password to test.")
     webdav.check_connection(
         Connection(
-            base_url=_validate_nextcloud_url(payload.base_url),
+            base_url=base_url,
             username=payload.username.strip(),
             password=password,
         )
+    )
+
+
+def _require_password_for_new_url(settings: AppSettings, base_url: str, password: str) -> None:
+    urls.require_secret_for_new_url(
+        typed_url=base_url,
+        saved_url=settings.webdav_base_url,
+        secret_typed=bool(password),
+        secret_stored=settings.webdav_password_encrypted is not None,
+        message="Enter the app password again for a different Nextcloud URL.",
     )
 
 

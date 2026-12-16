@@ -33,6 +33,7 @@ import {
   useUpdateAiEndpoint,
 } from "@/hooks/useAiConfig";
 import { useListAiModels } from "@/hooks/useSettings";
+import { secretNeededAgain } from "@/lib/savedSecret";
 import { ApiError } from "@/services/api/errors";
 import {
   type AiEndpoint,
@@ -44,6 +45,8 @@ import {
 import { ModelPicker, optionsWithCurrent } from "./ModelPicker";
 import { ReplyLimits } from "./ReplyLimits";
 import { type EndpointFormValues, endpointFormSchema, optionalNumber } from "./settingsSchemas";
+
+const KEY_AGAIN = "Enter the API key again for a different endpoint URL.";
 
 const JSON_MODE_LABELS: Record<AiJsonMode, string> = {
   auto: "Automatic",
@@ -250,6 +253,7 @@ function EndpointForm({ endpoint, onDone }: { endpoint?: AiEndpoint; onDone: () 
     control,
     handleSubmit,
     getValues,
+    setError,
     formState: { errors },
   } = useForm<EndpointFormValues>({
     resolver: zodResolver(endpointFormSchema),
@@ -281,14 +285,24 @@ function EndpointForm({ endpoint, onDone }: { endpoint?: AiEndpoint; onDone: () 
     };
   }
 
+  function keyNeededAgain(): boolean {
+    const [url, key] = getValues(["base_url", "api_key"]);
+    return secretNeededAgain(endpoint?.base_url, url, endpoint?.api_key_set === true, key);
+  }
+
   /** Opening a price row's model picker asks the connection for its models, once: the list
    * is kept until Test asks again. */
   function loadModels() {
     if (listModels.data || listModels.isPending || !getValues("base_url").trim()) return;
+    if (keyNeededAgain()) return;
     listModels.mutate(modelsRequest());
   }
 
   function onTest() {
+    if (keyNeededAgain()) {
+      setError("api_key", { message: KEY_AGAIN });
+      return;
+    }
     listModels.mutate(modelsRequest(), {
       onSuccess: ({ models }) => {
         toast.success(
@@ -304,6 +318,10 @@ function EndpointForm({ endpoint, onDone }: { endpoint?: AiEndpoint; onDone: () 
   }
 
   function onSubmit(values: EndpointFormValues) {
+    if (keyNeededAgain()) {
+      setError("api_key", { message: KEY_AGAIN });
+      return;
+    }
     const key = values.api_key.trim();
     const body = {
       name: values.name.trim(),
@@ -387,13 +405,18 @@ function EndpointForm({ endpoint, onDone }: { endpoint?: AiEndpoint; onDone: () 
           type="password"
           autoComplete="off"
           placeholder={endpoint?.api_key_set ? "••••••••  (saved)" : ""}
+          aria-invalid={!!errors.api_key}
           {...register("api_key")}
         />
-        <p className="text-sm text-muted-foreground">
-          {endpoint?.api_key_set
-            ? "Leave blank to keep the current key."
-            : "Leave blank if this endpoint needs no key."}
-        </p>
+        {errors.api_key ? (
+          <p className="text-sm text-destructive">{errors.api_key.message}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {endpoint?.api_key_set
+              ? "Leave blank to keep the current key."
+              : "Leave blank if this endpoint needs no key."}
+          </p>
+        )}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={timeoutId}>Reply timeout (seconds)</Label>
