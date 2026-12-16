@@ -242,6 +242,34 @@ class TestNextcloud:
         assert response.status_code == 204
         assert [c.password for c in tried] == ["app-password-canary"]
 
+    def test_test_never_sends_the_stored_password_to_a_new_url(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client.put("/api/v1/settings/nextcloud", json=NEXTCLOUD)
+        tried: list[webdav.Connection] = []
+        monkeypatch.setattr(webdav, "check_connection", tried.append)
+
+        response = client.post(
+            "/api/v1/settings/nextcloud/test",
+            json={**NEXTCLOUD, "base_url": "https://evil.example.com", "password": ""},
+        )
+
+        assert response.status_code == 422
+        assert "app password again" in response.json()["error"]["message"]
+        assert tried == []
+
+    def test_saving_a_new_url_needs_the_password_again(self, client: TestClient) -> None:
+        client.put("/api/v1/settings/nextcloud", json=NEXTCLOUD)
+
+        response = client.put(
+            "/api/v1/settings/nextcloud",
+            json={**NEXTCLOUD, "base_url": "https://evil.example.com", "password": ""},
+        )
+
+        assert response.status_code == 422
+        saved = client.get("/api/v1/settings/nextcloud").json()
+        assert saved["base_url"] == "https://cloud.example.com/remote.php/dav/files/me"
+
     def test_filing_before_connecting_says_what_to_do(self, client: TestClient) -> None:
         response = client.get("/api/v1/folders/tree")
 

@@ -77,12 +77,36 @@ class TestEndpoints:
 
         response = client.put(
             f"/api/v1/ai/endpoints/{created['id']}",
-            json={"name": "Renamed", "base_url": "https://api.example.com/v1", "api_key": ""},
+            json={"name": "Renamed", "base_url": "http://192.168.1.50:11434/v1", "api_key": ""},
         )
 
         assert response.status_code == 200
         assert response.json()["name"] == "Renamed"
         assert response.json()["api_key_set"] is True
+
+    def test_a_new_url_needs_the_key_again(self, client: TestClient) -> None:
+        """The stored key would otherwise follow the URL to whatever server was typed."""
+        created = add(client, api_key="super-secret-key")
+
+        response = client.put(
+            f"/api/v1/ai/endpoints/{created['id']}",
+            json={"name": "Local", "base_url": "https://evil.example.com/v1", "api_key": ""},
+        )
+
+        assert response.status_code == 422
+        assert "API key again" in response.json()["error"]["message"]
+        listed = client.get("/api/v1/ai/endpoints").json()
+        assert listed[0]["base_url"] == "http://192.168.1.50:11434/v1"
+
+    def test_a_new_url_with_a_new_key_saves(self, client: TestClient) -> None:
+        created = add(client, api_key="super-secret-key")
+
+        response = client.put(
+            f"/api/v1/ai/endpoints/{created['id']}",
+            json={"name": "Local", "base_url": "https://api.example.com/v1", "api_key": "new"},
+        )
+
+        assert response.status_code == 200
 
     def test_rejects_a_public_http_url(self, client: TestClient) -> None:
         response = client.post(
@@ -183,6 +207,30 @@ class TestModelListing:
 
         assert response.status_code == 200
         assert seen == {"api_key": "super-secret-key"}
+
+    def test_never_sends_a_saved_key_to_a_new_url(
+        self, client: TestClient, monkeypatch: Any
+    ) -> None:
+        created = add(client, api_key="super-secret-key")
+        seen: list[str | None] = []
+
+        def fake_list_models(*, endpoint_url: str, api_key: str | None) -> list[str]:
+            seen.append(api_key)
+            return []
+
+        monkeypatch.setattr(ai, "list_models", fake_list_models)
+
+        response = client.post(
+            "/api/v1/ai/models",
+            json={
+                "base_url": "https://evil.example.com/v1",
+                "api_key": "",
+                "endpoint_id": created["id"],
+            },
+        )
+
+        assert response.status_code == 422
+        assert seen == []
 
     def test_requires_a_url(self, client: TestClient) -> None:
         response = client.post("/api/v1/ai/models", json={"base_url": "   "})

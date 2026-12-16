@@ -328,9 +328,24 @@ describe("AiEndpointsSection", () => {
     expect(body).not.toHaveProperty("api_key");
   });
 
-  it("tests the URL currently typed in, against the saved endpoint's stored key", async () => {
+  it("tests the saved URL against the saved endpoint's stored key", async () => {
     vi.mocked(apiClient.listAiEndpoints).mockResolvedValue([endpoint({ api_key_set: true })]);
     vi.mocked(apiClient.listAiModels).mockResolvedValue({ models: ["qwen3", "llama3"] });
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(await screen.findByRole("button", { name: "Edit Workshop PC" }));
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+
+    await waitFor(() => expect(apiClient.listAiModels).toHaveBeenCalled());
+    expect(vi.mocked(apiClient.listAiModels).mock.calls[0]?.[0]).toEqual({
+      base_url: "http://192.168.1.50:11434/v1",
+      endpoint_id: "ep-1",
+    });
+  });
+
+  it("asks for the key again before a new URL, so the stored one never goes there", async () => {
+    vi.mocked(apiClient.listAiEndpoints).mockResolvedValue([endpoint({ api_key_set: true })]);
     const user = userEvent.setup();
     renderSection();
 
@@ -339,10 +354,20 @@ describe("AiEndpointsSection", () => {
     await user.clear(url);
     await user.type(url, "http://192.168.1.51:11434/v1");
     await user.click(screen.getByRole("button", { name: /test connection/i }));
+    expect(
+      await screen.findByText("Enter the API key again for a different endpoint URL."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
+    expect(apiClient.listAiModels).not.toHaveBeenCalled();
+    expect(apiClient.updateAiEndpoint).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("API key"), "new-key");
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
     await waitFor(() => expect(apiClient.listAiModels).toHaveBeenCalled());
     expect(vi.mocked(apiClient.listAiModels).mock.calls[0]?.[0]).toEqual({
       base_url: "http://192.168.1.51:11434/v1",
+      api_key: "new-key",
       endpoint_id: "ep-1",
     });
   });

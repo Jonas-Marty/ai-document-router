@@ -30,6 +30,18 @@ def validate_service_url(url: str, label: str) -> str:
     raise ValidationError(f"{label} must use https://, or http:// for a private network host.")
 
 
+def require_secret_for_new_url(
+    *, typed_url: str, saved_url: str, secret_typed: bool, secret_stored: bool, message: str
+) -> None:
+    """A stored secret only ever goes to the URL it was saved with. Otherwise anyone who can
+    reach a settings form (a stolen session, a forged request) could point it at their own
+    server and read the secret from the request (rule 5)."""
+    if secret_typed or not secret_stored:
+        return
+    if typed_url.strip().rstrip("/") != saved_url.strip().rstrip("/"):
+        raise ValidationError(message)
+
+
 def is_private_host(hostname: str | None) -> bool:
     if hostname is None:
         return False

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNextcloud, useTestNextcloud, useUpdateNextcloud } from "@/hooks/useSettings";
+import { secretNeededAgain } from "@/lib/savedSecret";
 import { ApiError } from "@/services/api/errors";
 import type { NextcloudWrite } from "@/services/api/types";
 import { SectionCard } from "./SectionCard";
@@ -18,6 +19,8 @@ import { type NextcloudFormValues, nextcloudFormSchema } from "./settingsSchemas
  *
  * CLAUDE.md rule 5: the app password is write-only. The field always starts empty, and an
  * empty field on save or test means "use the stored one", never "clear it". */
+const PASSWORD_AGAIN = "Enter the app password again for a different Nextcloud URL.";
+
 export function NextcloudSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const nextcloud = useNextcloud();
   const update = useUpdateNextcloud();
@@ -58,11 +61,20 @@ export function NextcloudSection({ onDirtyChange }: { onDirtyChange: (dirty: boo
     };
   }
 
+  function passwordMissing(form: NextcloudFormValues): boolean {
+    if (secretNeededAgain(nextcloud.data?.base_url, form.base_url, passwordSet, form.password)) {
+      setError("password", { message: PASSWORD_AGAIN });
+      return true;
+    }
+    return false;
+  }
+
   function onSubmit(form: NextcloudFormValues) {
     if (!passwordSet && !form.password.trim()) {
       setError("password", { message: "Enter an app password." });
       return;
     }
+    if (passwordMissing(form)) return;
     update.mutate(toBody(form), {
       onSuccess: (saved) => {
         reset(
@@ -78,6 +90,7 @@ export function NextcloudSection({ onDirtyChange }: { onDirtyChange: (dirty: boo
   }
 
   function onTest() {
+    if (passwordMissing(getValues())) return;
     test.mutate(toBody(getValues()), {
       onSuccess: () => toast.success("Signed in to Nextcloud"),
       onError: (error) => {

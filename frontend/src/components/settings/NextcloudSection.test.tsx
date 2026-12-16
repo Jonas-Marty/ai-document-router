@@ -93,4 +93,21 @@ describe("NextcloudSection", () => {
       }),
     );
   });
+
+  it("asks for the app password again before testing or saving a new URL", async () => {
+    const user = userEvent.setup();
+    renderSection(CONNECTED);
+
+    const url = await screen.findByLabelText("WebDAV URL");
+    await user.clear(url);
+    await user.type(url, "https://other.example.com/remote.php/dav/files/me");
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+
+    expect(
+      await screen.findByText("Enter the app password again for a different Nextcloud URL."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(apiClient.testNextcloud).not.toHaveBeenCalled();
+    expect(apiClient.updateNextcloud).not.toHaveBeenCalled();
+  });
 });
