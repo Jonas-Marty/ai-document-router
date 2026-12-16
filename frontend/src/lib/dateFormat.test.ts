@@ -63,6 +63,9 @@ describe("parseDate", () => {
     ["07.03.26", "dd.MM.yy"],
     [" 03/07/2026 ", "MM/dd/yyyy"],
     ["20260307", "yyyyMMdd"],
+    ["7.3.26", "dd.MM.yyyy"],
+    ["07.03.26", "dd.MM.yyyy"],
+    ["7.3.2026", "dd.MM.yy"],
   ])("reads %j in %s", (text, pattern) => {
     expect(parseDate(text, pattern)).toBe("2026-03-07");
   });
@@ -73,6 +76,8 @@ describe("parseDate", () => {
     ["2026.13.01", "yyyy.MM.dd"],
     ["03/07/2026", "dd.MM.yyyy"],
     ["2026.03", "yyyy.MM.dd"],
+    ["7.3.226", "dd.MM.yyyy"],
+    ["7.3.6", "dd.MM.yyyy"],
   ])("refuses %j in %s", (text, pattern) => {
     expect(parseDate(text, pattern)).toBeNull();
   });

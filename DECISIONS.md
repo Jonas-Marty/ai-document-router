@@ -1342,6 +1342,9 @@ meaningful. One line of "why" each; not a full ADR log.
   button opens the browser's picker with `showPicker()`, so a calendar is still one tap away.
 - **No date library for the format** (SPEC 8.7): six tokens and literal separators are a page
   of code, and CLAUDE.md asks before any new runtime dependency.
+- **A typed year may have two digits or four, whatever the format says** (SPEC 8.7): "5.3.26"
+  is quicker to type than "05.03.2026", and two digits always mean 20xx. The field shows the
+  date in the full format once it loses focus.
 - **The review preview shows the OCR'd copy once it is ready** (SPEC 6.2a, 8.3): the PDF
   viewer renders pdf.js's text layer so text can be selected, but a scan that arrived without
   one only gains it in the cached searchable copy. `/content` serves that copy while it waits
