@@ -217,11 +217,13 @@ def test_connection(
 
 
 def _require_token_for_new_url(settings: AppSettings, base_url: str, token: str) -> None:
-    """The stored token only ever goes to the URL it was saved with: otherwise anyone who can
-    reach this form could point it at their own server and read the token (rule 5)."""
-    saved = settings.cashflow_base_url
-    if not token and settings.cashflow_token_encrypted is not None and base_url != saved:
-        raise ValidationError("Enter the API token again for a different Cash-Flow URL.")
+    urls.require_secret_for_new_url(
+        typed_url=base_url,
+        saved_url=settings.cashflow_base_url,
+        secret_typed=bool(token),
+        secret_stored=settings.cashflow_token_encrypted is not None,
+        message="Enter the API token again for a different Cash-Flow URL.",
+    )
 
 
 def _validate_url(url: str) -> str:
