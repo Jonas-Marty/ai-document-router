@@ -31,10 +31,20 @@ class NameFieldsBody(BaseModel):
     number: str | None = None
 
 
+class PaymentRead(BaseModel):
+    """What the document asks to be paid; never part of the name."""
+
+    # A decimal string ("79.90"): money does not travel as a float.
+    amount: str | None = None
+    currency: str | None = None
+    due_date: date | None = None
+
+
 class AIProposalRead(BaseModel):
     suggested_name: str
     # None for a proposal from before fields existed; its name is a whole, free name.
     fields: NameFieldsBody | None = None
+    payment: PaymentRead | None = None
     target_folder_path: str
     document_date: date | None
     confidence_score: float
@@ -529,6 +539,10 @@ class ApproveRequest(BaseModel):
     # SPEC 6.4: learn the sender / the account with the approval. Only with name_fields.
     remember_sender: bool = False
     remember_account: bool = False
+    # Link the filed document to this Cash-Flow transaction once it has moved.
+    cashflow_transaction_id: str | None = Field(default=None, min_length=1, max_length=100)
+    # That transaction's description as the panel showed it; only ranks the next suggestion.
+    cashflow_description: str | None = Field(default=None, max_length=500)
 
 
 class ArchiveKnowledgeRead(BaseModel):
@@ -588,9 +602,102 @@ class HistoryEntryRead(BaseModel):
         )
 
 
+class CashflowLinkRead(BaseModel):
+    """How linking to Cash-Flow went. A failed link never undoes the filing."""
+
+    status: Literal["linked", "failed"]
+    transaction_id: str
+    message: str | None = None
+
+
 class RoutedResponse(BaseModel):
     document: DocumentRead
     history_entry: HistoryEntryRead
+    cashflow_link: CashflowLinkRead | None = None
+
+
+class CashflowSettingsRead(BaseModel):
+    """CLAUDE.md rule 5: the token never leaves the backend, only whether one is set."""
+
+    base_url: str
+    token_set: bool
+    days_before: int
+    days_after: int
+    preselect: bool
+    close_amounts: bool
+    account_ids: list[str]
+
+
+class CashflowSettingsWrite(BaseModel):
+    base_url: str
+    # Blank keeps the stored token.
+    token: str | None = None
+    days_before: int = 3
+    days_after: int = 45
+    preselect: bool = True
+    close_amounts: bool = True
+    account_ids: list[str] = Field(default_factory=list)
+
+
+class CashflowConnectionWrite(BaseModel):
+    """What Test connection sends: the typed URL, and a token or blank for the stored one."""
+
+    base_url: str
+    token: str | None = None
+
+
+class CashflowTestRead(BaseModel):
+    account_count: int
+
+
+class CashflowAccountRead(BaseModel):
+    id: str
+    name: str
+    currency_code: str | None = None
+
+
+class CashflowAccountsResponse(BaseModel):
+    accounts: list[CashflowAccountRead]
+
+
+class CashflowTransactionRead(BaseModel):
+    id: str
+    occurred_on: date
+    amount: str
+    type: str
+    description: str | None
+    note: str | None
+    account_name: str | None
+    category_name: str | None
+    currency_code: str | None
+    attachment_count: int
+
+
+class CashflowTransactionsResponse(BaseModel):
+    transactions: list[CashflowTransactionRead]
+
+
+class CashflowCandidateRead(BaseModel):
+    transaction: CashflowTransactionRead
+    match: Literal["exact", "close"]
+    # Days from the document date to the payment; negative when paid before it.
+    days_from_document: int | None
+    linked_before: bool
+
+
+class CashflowCandidatesResponse(BaseModel):
+    # False when no Cash-Flow is connected: the review screen then shows no panel at all.
+    connected: bool
+    window_from: date | None = None
+    window_to: date | None = None
+    candidates: list[CashflowCandidateRead] = Field(default_factory=list)
+    # The single exact match Approve links unless the user picks otherwise.
+    preselected_id: str | None = None
+
+
+class CashflowLinkRequest(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
 
 
 class AuditEventRead(BaseModel):

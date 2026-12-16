@@ -43,6 +43,14 @@ export function makeReviewFormSchema(
       // SPEC 8.3 4a: learn the sender / the account with this approval. Only with fields.
       rememberSender: z.boolean(),
       rememberAccount: z.boolean(),
+      // What the document asks to be paid; only feeds the Cash-Flow suggestions, never the
+      // name. "" means none.
+      amount: z.string(),
+      currency: z.string(),
+      dueDate: z.string(),
+      // The Cash-Flow transaction to link once filed; "" links nothing.
+      cashflowTransactionId: z.string(),
+      cashflowDescription: z.string(),
     })
     .superRefine((values, ctx) => {
       // A hand-written name does not use the date, but it is still saved with the document.
@@ -50,6 +58,20 @@ export function makeReviewFormSchema(
         ctx.addIssue({
           code: "custom",
           path: ["documentDate"],
+          message: `Enter the date as ${dateFormat}.`,
+        });
+      }
+      if (values.amount.trim() && parseAmount(values.amount) === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["amount"],
+          message: "Enter the amount like 79.90.",
+        });
+      }
+      if (values.dueDate && !isValidDateInput(values.dueDate)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["dueDate"],
           message: `Enter the date as ${dateFormat}.`,
         });
       }
@@ -116,7 +138,24 @@ export function formValuesFor(
     folderPath: lastFiled?.final_folder_path ?? proposal?.target_folder_path ?? "",
     rememberSender: false,
     rememberAccount: false,
+    amount: proposal?.payment?.amount ?? "",
+    currency: proposal?.payment?.currency ?? "",
+    dueDate: proposal?.payment?.due_date ?? "",
+    cashflowTransactionId: "",
+    cashflowDescription: "",
   };
+}
+
+/** An amount as typed, as the decimal string the API takes ("79.90"), or null when it does
+ * not read as one. Swiss prints ("1'234.50", "79.--") and a decimal comma are accepted. */
+export function parseAmount(value: string): string | null {
+  let text = value.trim().replace(/['\u2019\s]/g, "");
+  text = text.replace(/[.,]-+$/, "");
+  if (/^\d+,\d{1,2}$/.test(text)) text = text.replace(",", ".");
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(text)) return null;
+  const amount = Number(text);
+  if (!(amount > 0)) return null;
+  return amount.toFixed(2);
 }
 
 /** Which "Remember …" questions the form asks (SPEC 8.3 4a): a sender that is not a known
@@ -145,9 +184,16 @@ export function approveRequestFor(
   values: ReviewFormValues,
   asked: { sender: boolean; account: boolean } = { sender: false, account: false },
 ): ApproveRequest {
+  const link = values.cashflowTransactionId
+    ? {
+        cashflow_transaction_id: values.cashflowTransactionId,
+        cashflow_description: values.cashflowDescription || null,
+      }
+    : {};
   const base = {
     final_folder_path: tidyFolderPath(values.folderPath),
     document_date: values.documentDate || null,
+    ...link,
   };
   if (values.handWritten) return { ...base, final_name: values.name };
   const optional = (value: string) => value.trim() || null;

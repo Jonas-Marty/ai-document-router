@@ -108,6 +108,7 @@ class AuditAction(enum.StrEnum):
     documents_dismissed = "documents.dismissed"
     document_reopened = "document.reopened"
     history_reverted = "history.reverted"
+    document_cashflow_linked = "document.cashflow_linked"
     settings_updated = "settings.updated"
     ai_endpoint_created = "ai_endpoint.created"
     ai_endpoint_updated = "ai_endpoint.updated"
@@ -193,6 +194,11 @@ class Proposal(SQLModel, table=True):
     title: str | None = None
     period: str | None = None
     number: str | None = None
+    # What the document asks to be paid, for suggesting the Cash-Flow transaction it belongs
+    # to. Not part of the name. The amount is a decimal string ("79.90"), never a float.
+    amount: str | None = None
+    currency: str | None = None
+    due_date: date | None = None
     # The exact user message built for this proposal (folder tree, sample filenames, naming
     # hint, document text) -- SPEC 8.3.5a. Nullable because proposals stored before this field
     # existed have nothing to backfill it with.
@@ -271,6 +277,37 @@ class AppSettings(SQLModel, table=True):
         sa_column=Column(JSON, nullable=False),
     )
     filing_rules: str | None = None
+    # The user's Cash-Flow (a separate personal finance app): its URL and an API token,
+    # Fernet-encrypted like the app password and never returned. Empty until connected.
+    cashflow_base_url: str = Field(default="", sa_column_kwargs={"server_default": ""})
+    cashflow_token_encrypted: bytes | None = Field(default=None, sa_column=Column(LargeBinary))
+    # Where to look for a document's payment: days before and after its date.
+    cashflow_days_before: int = Field(default=3, sa_column_kwargs={"server_default": "3"})
+    cashflow_days_after: int = Field(default=45, sa_column_kwargs={"server_default": "45"})
+    cashflow_preselect: bool = Field(default=True, sa_column_kwargs={"server_default": "1"})
+    cashflow_close_amounts: bool = Field(default=True, sa_column_kwargs={"server_default": "1"})
+    # Cash-Flow account ids to search; empty means all of them.
+    cashflow_account_ids: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
+    )
+
+
+class CashflowLink(SQLModel, table=True):
+    """A filed document linked to a Cash-Flow transaction. Kept so the next document from
+    the same sender can rank the payee it was paid to before first."""
+
+    __tablename__ = "cashflow_link"
+
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    user_id: str = Field(foreign_key="user.id", index=True)
+    document_id: str = Field(foreign_key="document.id", index=True)
+    # Cash-Flow's ids, not foreign keys: they live in the other app.
+    transaction_id: str
+    attachment_id: str | None = None
+    # The sender on the document and the transaction's description when they were linked.
+    sender: str | None = None
+    description: str | None = None
+    linked_at: datetime
 
 
 class KnownSender(SQLModel, table=True):

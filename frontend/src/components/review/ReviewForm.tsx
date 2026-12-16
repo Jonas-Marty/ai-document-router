@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsDesktop } from "@/hooks/useBreakpoint";
+import { useCashflowSettings } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useCreateFolderPath, type useFolderContext, useFolderTree } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
@@ -25,6 +26,7 @@ import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
 import type { Document, DocumentStatus, SameFile } from "@/services/api/types";
+import { CashflowPanel, PaymentFields } from "./CashflowPanel";
 import { ConfidenceBadge, isLowConfidence } from "./ConfidenceBadge";
 import { ExtractedText } from "./ExtractedText";
 import { FolderPathInput } from "./FolderPathInput";
@@ -278,6 +280,8 @@ export function ReviewForm({
     wasPickerOpen.current = folderPickerOpen;
   }, [folderPickerOpen]);
   const { data: settings } = useSettings();
+  const cashflow = useCashflowSettings().data;
+  const cashflowConnected = !!cashflow?.base_url && !!cashflow.token_set;
   const template = useKnowledge().data?.name_template;
   const knownSenders = useKnownSenders().data;
   const values = watch();
@@ -442,6 +446,8 @@ export function ReviewForm({
         </div>
       </fieldset>
 
+      {cashflowConnected && <PaymentFields />}
+
       <div className="space-y-1.5">
         {folderPickerOpen ? (
           <section
@@ -527,6 +533,8 @@ export function ReviewForm({
           <p className="text-sm text-destructive">{errors.folderPath.message}</p>
         )}
       </div>
+
+      {cashflowConnected && <CashflowPanel documentId={document.id} />}
 
       {producedBy}
       <ExtractedText document={document} />

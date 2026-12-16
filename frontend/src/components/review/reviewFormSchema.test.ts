@@ -6,6 +6,7 @@ import {
   effectiveName,
   formValuesFor,
   makeReviewFormSchema,
+  parseAmount,
   type ReviewFormValues,
   rememberPrompts,
   reviewFormSchema,
@@ -29,6 +30,11 @@ function values(overrides: Partial<ReviewFormValues> = {}): ReviewFormValues {
     folderPath: "/Documents/Bank",
     rememberSender: false,
     rememberAccount: false,
+    amount: "",
+    currency: "",
+    dueDate: "",
+    cashflowTransactionId: "",
+    cashflowDescription: "",
     ...overrides,
   };
 }
@@ -233,5 +239,45 @@ describe("rememberPrompts", () => {
       account: false,
     });
     expect(rememberPrompts(values(), undefined)).toEqual({ sender: false, account: false });
+  });
+});
+
+describe("payment and the Cash-Flow link", () => {
+  it.each([
+    ["79.90", "79.90"],
+    ["79.9", "79.90"],
+    ["1'234.50", "1234.50"],
+    ["45,30", "45.30"],
+    ["79.--", "79.00"],
+    [" 12 ", "12.00"],
+  ])("reads %s as %s", (typed, amount) => {
+    expect(parseAmount(typed)).toBe(amount);
+  });
+
+  it.each(["", "abc", "0", "-5", "79.999", "1.2.3"])("does not read %s as an amount", (typed) => {
+    expect(parseAmount(typed)).toBeNull();
+  });
+
+  it("refuses an amount that does not read as one, and accepts an empty one", async () => {
+    const bad = await resolver(values({ amount: "about 80" }), undefined, options);
+    expect(bad.errors.amount?.message).toBe("Enter the amount like 79.90.");
+    const empty = await resolver(values({ amount: "" }), undefined, options);
+    expect(empty.errors.amount).toBeUndefined();
+  });
+
+  it("opens on the amount, currency and due date the analysis read", () => {
+    const form = formValuesFor({
+      ...proposal,
+      payment: { amount: "79.90", currency: "CHF", due_date: "2026-11-29" },
+    });
+    expect([form.amount, form.currency, form.dueDate]).toEqual(["79.90", "CHF", "2026-11-29"]);
+    expect(form.cashflowTransactionId).toBe("");
+  });
+
+  it("asks approve to link only when a transaction is chosen", () => {
+    expect(approveRequestFor(values())).not.toHaveProperty("cashflow_transaction_id");
+    expect(
+      approveRequestFor(values({ cashflowTransactionId: "t1", cashflowDescription: "SWISSCOM" })),
+    ).toMatchObject({ cashflow_transaction_id: "t1", cashflow_description: "SWISSCOM" });
   });
 });

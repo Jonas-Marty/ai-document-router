@@ -10,10 +10,12 @@ import json
 import logging
 import math
 import mimetypes
+import re
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import TypeGuard
 
 import httpx
@@ -50,8 +52,8 @@ SYSTEM_PROMPT = (
     "not write the filename: it is assembled from your fields as "
     "date sender account title period number.\n"
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
-    "document_date, sender, account, title, period, number, target_folder_path, "
-    "confidence_score.\n"
+    "document_date, sender, account, title, period, number, amount, currency, due_date, "
+    "target_folder_path, confidence_score.\n"
     "- reasoning_text: one or two plain sentences citing what you saw. Not markdown.\n"
     "- document_date: the date the document was issued, as YYYY-MM-DD, or null if none is "
     "shown\n"
@@ -63,6 +65,10 @@ SYSTEM_PROMPT = (
     "normal case (Rechnung, Kontoeröffnungsbestätigung)\n"
     "- period: the period the document covers, as printed (01.09.2026 - 30.09.2026), or null\n"
     "- number: the invoice or document number, or null\n"
+    "- amount: the total the document asks to be paid, or shows as paid, as a plain number "
+    "with a dot (79.90), or null if it shows none. Not a subtotal, tax or instalment.\n"
+    "- currency: that amount's currency as a three-letter code (CHF, EUR), or null\n"
+    "- due_date: the date payment is due, as YYYY-MM-DD, or null if none is shown\n"
     "- target_folder_path: the full absolute path of a folder in the folder list, nothing "
     "invented\n"
     "- confidence_score: 0.0 to 1.0\n"
@@ -81,7 +87,8 @@ FIELDS_SYSTEM_PROMPT = (
     "not write the filename: it is assembled from your fields as "
     "date sender account title period number.\n"
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
-    "document_date, sender, account, title, period, number, confidence_score.\n"
+    "document_date, sender, account, title, period, number, amount, currency, due_date, "
+    "confidence_score.\n"
     "- reasoning_text: one or two plain sentences citing what you saw. Not markdown.\n"
     "- document_date: the date the document was issued, as YYYY-MM-DD, or null if none is "
     "shown\n"
@@ -93,6 +100,10 @@ FIELDS_SYSTEM_PROMPT = (
     "normal case (Rechnung, Kontoeröffnungsbestätigung)\n"
     "- period: the period the document covers, as printed (01.09.2026 - 30.09.2026), or null\n"
     "- number: the invoice or document number, or null\n"
+    "- amount: the total the document asks to be paid, or shows as paid, as a plain number "
+    "with a dot (79.90), or null if it shows none. Not a subtotal, tax or instalment.\n"
+    "- currency: that amount's currency as a three-letter code (CHF, EUR), or null\n"
+    "- due_date: the date payment is due, as YYYY-MM-DD, or null if none is shown\n"
     "- confidence_score: 0.0 to 1.0\n"
     "Leave account, period and number null unless the document clearly shows one. Never fill "
     "them with something nearby: a footer code, a page number or a reference meant for the "
@@ -286,6 +297,23 @@ def call_cost(
 
 
 @dataclass(frozen=True)
+class Payment:
+    """What a document asks to be paid. Read alongside the name's fields but never part of
+    the name: it only serves suggesting the Cash-Flow transaction the document belongs to."""
+
+    amount: Decimal | None = None
+    currency: str | None = None
+    due_date: date | None = None
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "amount": f"{self.amount:.2f}" if self.amount is not None else None,
+            "currency": self.currency,
+            "due_date": self.due_date,
+        }
+
+
+@dataclass(frozen=True)
 class Proposal:
     # Assembled by naming.assemble_name from document_date and fields, never by the model.
     suggested_name: str
@@ -295,6 +323,7 @@ class Proposal:
     reasoning_text: str
     model_name: str
     fields: naming.NameFields | None = None
+    payment: Payment | None = None
 
 
 @dataclass(frozen=True)
@@ -708,6 +737,7 @@ def request_proposal(
         reasoning_text=_validate_reasoning(parsed.get("reasoning_text")),
         model_name=model_name,
         fields=fields,
+        payment=_validate_payment(parsed),
     )
 
 
@@ -720,6 +750,7 @@ class FieldsReply:
     suggested_name: str
     confidence_score: float
     reasoning_text: str
+    payment: Payment | None = None
 
 
 def request_fields(
@@ -756,6 +787,7 @@ def request_fields(
         suggested_name=_validate_name(_assemble(document_date, fields, name_template)),
         confidence_score=_validate_confidence(parsed.get("confidence_score")),
         reasoning_text=_validate_reasoning(parsed.get("reasoning_text")),
+        payment=_validate_payment(parsed),
     )
 
 
@@ -801,6 +833,7 @@ def request_folder(
         reasoning_text="\n".join(part for part in reasoning if part),
         model_name=model_name,
         fields=fields.fields,
+        payment=fields.payment,
     )
 
 
@@ -1047,6 +1080,9 @@ REPLY_KEYS = (
     "title",
     "period",
     "number",
+    "amount",
+    "currency",
+    "due_date",
     "target_folder_path",
     "confidence_score",
 )
@@ -1059,6 +1095,9 @@ _FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "title": {"type": "string"},
     "period": {"type": ["string", "null"]},
     "number": {"type": ["string", "null"]},
+    "amount": {"type": ["number", "string", "null"]},
+    "currency": {"type": ["string", "null"]},
+    "due_date": {"type": ["string", "null"]},
 }
 
 
@@ -1538,6 +1577,62 @@ def _validate_date(value: object) -> date | None:
         return datetime.strptime(value.strip(), "%Y-%m-%d").date()
     except ValueError as exc:
         raise ProposalRejected(f"The model returned an unparseable date: {value!r}") from exc
+
+
+_AMOUNT_PATTERN = re.compile(r"^\d{1,12}(\.\d{1,2})?$")
+_CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
+# What models write for a currency instead of its code.
+_CURRENCY_ALIASES = {"FR.": "CHF", "SFR": "CHF", "SFR.": "CHF", "€": "EUR", "$": "USD", "£": "GBP"}
+
+
+def _validate_payment(parsed: dict[str, object]) -> Payment | None:
+    """The amount, currency and due date, or None when the document shows none of them.
+
+    Lenient where the name's fields are strict: these only feed a suggestion, so a value
+    that cannot be read is dropped rather than failing the whole proposal.
+    """
+    payment = Payment(
+        amount=_read_amount(parsed.get("amount")),
+        currency=_read_currency(parsed.get("currency")),
+        due_date=_read_optional_date(parsed.get("due_date")),
+    )
+    if payment.amount is None and payment.due_date is None:
+        return None
+    return payment
+
+
+def _read_amount(value: object) -> Decimal | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        text = repr(value)
+    elif isinstance(value, str):
+        # Swiss and German prints: "1'234.50", "1 234,50", "79.--".
+        text = value.strip().replace("'", "").replace("\u2019", "").replace(" ", "")
+        text = re.sub(r"[.,]-+$", "", text)
+        if re.fullmatch(r"\d+,\d{1,2}", text):
+            text = text.replace(",", ".")
+    else:
+        return None
+    if not _AMOUNT_PATTERN.fullmatch(text):
+        return None
+    amount = Decimal(text).quantize(Decimal("0.01"))
+    return amount if amount > 0 else None
+
+
+def _read_currency(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    code = value.strip().upper()
+    code = _CURRENCY_ALIASES.get(code, code)
+    return code if _CURRENCY_PATTERN.fullmatch(code) else None
+
+
+def _read_optional_date(value: object) -> date | None:
+    try:
+        return _validate_date(value)
+    except ProposalRejected:
+        return None
 
 
 def _validate_confidence(value: object) -> float:

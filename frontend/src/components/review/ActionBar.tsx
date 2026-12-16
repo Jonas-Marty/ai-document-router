@@ -19,6 +19,8 @@ export interface ActionBarProps {
   onApprove: () => void;
   onLater: () => void;
   onTrash: () => void;
+  /** Approve also links the filed document to a Cash-Flow transaction. */
+  willLink?: boolean;
 }
 
 /** SPEC 8.4's sticky bottom action bar: full-width primary Approve, Later and Trash as icon
@@ -35,6 +37,7 @@ export function ActionBar({
   onApprove,
   onLater,
   onTrash,
+  willLink = false,
 }: ActionBarProps) {
   const [confirmTrash, setConfirmTrash] = useState(false);
   const busy = isApproving || isLater || isTrashing;
@@ -49,7 +52,7 @@ export function ActionBar({
       <div className="flex items-center gap-2">
         <Button className="h-11 min-w-0 flex-1" disabled={!canApprove || busy} onClick={onApprove}>
           {isApproving && <Loader2 className="animate-spin" />}
-          Approve &amp; move
+          {willLink ? "Approve, move & link" : "Approve & move"}
         </Button>
         <Button
           variant="outline"

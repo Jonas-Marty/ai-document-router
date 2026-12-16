@@ -20,6 +20,7 @@ from app.schemas import (
     DocumentReadingRead,
     LastFiledRead,
     NameFieldsBody,
+    PaymentRead,
     SameFileRead,
 )
 from app.services import ai, audit, configurations, naming, progress, searchable
@@ -76,6 +77,13 @@ def read_proposal(session: Session, document_id: str) -> AIProposalRead | None:
     return AIProposalRead(
         suggested_name=proposal.suggested_name,
         fields=_fields_body(proposal_fields(proposal)),
+        payment=(
+            PaymentRead(
+                amount=proposal.amount, currency=proposal.currency, due_date=proposal.due_date
+            )
+            if proposal.amount is not None or proposal.due_date is not None
+            else None
+        ),
         target_folder_path=proposal.target_folder_path,
         document_date=proposal.document_date,
         confidence_score=proposal.confidence_score,

@@ -69,6 +69,13 @@ class WebDAVError(AppError):
     status_code = 502
 
 
+_FILEID_PROPFIND = (
+    '<?xml version="1.0"?>'
+    '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
+    "<d:prop><oc:fileid/></d:prop></d:propfind>"
+)
+
+
 @dataclass(frozen=True)
 class WebDavEntry:
     """One directory entry. Deliberately our own shape, so webdav4's dict never leaks out."""
@@ -276,6 +283,18 @@ class WebDavService:
                     yield chunk
 
         return _chunks()
+
+    def file_id(self, path: str) -> str | None:
+        """Nextcloud's id for a file (oc:fileid), which survives renames and moves. None on a
+        server that does not report one. Never cached: it is asked for right after a move."""
+        normalized = self._check(path)
+        with _translate_errors("fileid", normalized):
+            response = self._client.propfind(
+                self._wire(normalized), data=_FILEID_PROPFIND, headers={"Depth": "0"}
+            )
+        element = response.tree.find(".//{http://owncloud.org/ns}fileid")
+        text = (element.text or "").strip() if element is not None else ""
+        return text or None
 
     # -- writes ---------------------------------------------------------------------
 

@@ -269,3 +269,43 @@ class TestRealStreaming:
 
         with pytest.raises(NotFoundError):
             list(build_service(handler).read_stream("/Documents/gone.pdf"))
+
+
+FILEID_XML = """<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:response>
+    <d:href>/remote.php/dav/files/jonas/Documents/invoice.pdf</d:href>
+    <d:propstat>
+      <d:prop><oc:fileid>4711</oc:fileid></d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>
+"""
+
+
+class TestFileId:
+    def test_asks_for_oc_fileid_on_the_file_alone(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(207, text=FILEID_XML)
+
+        assert build_service(handler).file_id("/Documents/invoice.pdf") == "4711"
+        assert seen[0].method == "PROPFIND"
+        assert seen[0].headers["Depth"] == "0"
+        assert b"oc:fileid" in seen[0].content
+
+    def test_a_server_without_file_ids_answers_none(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(207, text=SINGLE_FILE_XML)
+
+        assert build_service(handler).file_id("/Documents/invoice.pdf") is None
+
+    def test_a_missing_file_is_not_found(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404)
+
+        with pytest.raises(NotFoundError):
+            build_service(handler).file_id("/Documents/gone.pdf")

@@ -248,3 +248,21 @@ export const displayFormSchema = z.object({
 });
 
 export type DisplayFormValues = z.infer<typeof displayFormSchema>;
+
+const windowDays = z
+  .string()
+  .refine((value) => /^\d{1,3}$/.test(value.trim()) && Number(value) <= 365, "0 to 365 days.");
+
+export const cashflowFormSchema = z.object({
+  base_url: z
+    .string()
+    .refine((value) => /^https?:\/\//.test(value.trim()), "Must start with https:// or http://."),
+  token: z.string(), // empty = keep the stored token
+  days_before: windowDays,
+  days_after: windowDays,
+  preselect: z.boolean(),
+  close_amounts: z.boolean(),
+  account_ids: z.array(z.string()),
+});
+
+export type CashflowFormValues = z.infer<typeof cashflowFormSchema>;
