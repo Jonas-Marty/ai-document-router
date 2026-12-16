@@ -283,7 +283,15 @@ def update_endpoint(
         **Capabilities.of(endpoint).describe(),
     }
     endpoint.name = _validate_name(session, user_id, name, endpoint_id=endpoint_id)
-    endpoint.base_url = validate_endpoint_url(base_url)
+    new_url = validate_endpoint_url(base_url)
+    urls.require_secret_for_new_url(
+        typed_url=new_url,
+        saved_url=endpoint.base_url,
+        secret_typed=bool(api_key),
+        secret_stored=endpoint.api_key_encrypted is not None,
+        message=KEY_FOR_NEW_URL,
+    )
+    endpoint.base_url = new_url
     if timeout_seconds is not None:
         endpoint.timeout_seconds = _validate_timeout(timeout_seconds)
     if api_key:
@@ -472,9 +480,20 @@ def list_models(
     url = validate_endpoint_url(base_url)
     key = (api_key or "").strip()
     if not key and endpoint_id is not None:
-        key = decrypt_key(get_endpoint(session, user_id, endpoint_id)) or ""
+        endpoint = get_endpoint(session, user_id, endpoint_id)
+        urls.require_secret_for_new_url(
+            typed_url=url,
+            saved_url=endpoint.base_url,
+            secret_typed=False,
+            secret_stored=endpoint.api_key_encrypted is not None,
+            message=KEY_FOR_NEW_URL,
+        )
+        key = decrypt_key(endpoint) or ""
 
     return ai.list_models(endpoint_url=url, api_key=key or None)
+
+
+KEY_FOR_NEW_URL = "Enter the API key again for a different endpoint URL."
 
 
 def validate_endpoint_url(url: str) -> str:
