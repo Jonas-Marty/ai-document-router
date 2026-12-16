@@ -1,5 +1,13 @@
 import type { CashflowTransaction } from "@/services/api/types";
 
+/** Further than this from the document's date, a payment may well be another purchase: the
+ * backend never preselects it, and the badge says so. Mirrors PRESELECT_MAX_DAYS. */
+export const NEAR_DAYS = 3;
+
+export function isDistant(days: number | null): boolean {
+  return days !== null && Math.abs(days) > NEAR_DAYS;
+}
+
 /** "Same day", "13 days later", "2 days before": when it was paid, from the document's date. */
 export function timing(days: number | null): string | null {
   if (days === null) return null;

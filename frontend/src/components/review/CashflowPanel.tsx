@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCashflowCandidates } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { signedAmount, timing } from "@/lib/cashflow";
+import { isDistant, signedAmount, timing } from "@/lib/cashflow";
 import { isIsoDate } from "@/lib/dateFormat";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
@@ -319,6 +319,33 @@ function TransactionOption({
   );
 }
 
+type Tone = "good" | "warn" | "plain";
+
+const toneClass: Record<Tone, string> = {
+  good: "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
+  warn: "bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-300",
+  plain: "border border-border text-muted-foreground",
+};
+
+/** One badge in two halves, when and how much, each coloured on its own: an exact amount
+ * paid weeks away is green for the amount and orange for the date. */
+function MatchBadge({ candidate }: { candidate: CashflowCandidate }) {
+  const when = timing(candidate.days_from_document);
+  const exact = candidate.match === "exact";
+  const amount = exact ? "Exact amount" : "Close amount";
+  const amountTone: Tone = exact ? "good" : "warn";
+  if (!when) {
+    return <span className={cn("rounded px-1.5 text-xs", toneClass[amountTone])}>{amount}</span>;
+  }
+  const whenTone: Tone = isDistant(candidate.days_from_document) ? "warn" : amountTone;
+  return (
+    <span className="flex overflow-hidden rounded text-xs">
+      <span className={cn("pr-1 pl-1.5", toneClass[whenTone])}>{when} ·</span>
+      <span className={cn("pr-1.5", toneClass[amountTone])}>{amount}</span>
+    </span>
+  );
+}
+
 function TransactionNotes({
   candidate,
   transaction,
@@ -328,14 +355,8 @@ function TransactionNotes({
   transaction: CashflowTransaction;
   sender: string;
 }) {
-  const notes: { text: string; tone: "good" | "warn" | "plain" }[] = [];
+  const notes: { text: string; tone: Tone }[] = [];
   if (candidate) {
-    const when = timing(candidate.days_from_document);
-    if (candidate.match === "exact") {
-      notes.push({ text: when ? `${when} · Exact amount` : "Exact amount", tone: "good" });
-    } else {
-      notes.push({ text: when ? `${when} · Close amount` : "Close amount", tone: "warn" });
-    }
     if (candidate.linked_before && sender) {
       notes.push({ text: `Linked to ${sender} before`, tone: "plain" });
     }
@@ -351,18 +372,9 @@ function TransactionNotes({
   }
   return (
     <span className="mt-0.5 flex flex-wrap gap-1.5">
+      {candidate && <MatchBadge candidate={candidate} />}
       {notes.map((note) => (
-        <span
-          key={note.text}
-          className={cn(
-            "rounded px-1.5 text-xs",
-            note.tone === "good" &&
-              "bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300",
-            note.tone === "warn" &&
-              "bg-orange-50 text-orange-800 dark:bg-orange-950 dark:text-orange-300",
-            note.tone === "plain" && "border border-border text-muted-foreground",
-          )}
-        >
+        <span key={note.text} className={cn("rounded px-1.5 text-xs", toneClass[note.tone])}>
           {note.text}
         </span>
       ))}
