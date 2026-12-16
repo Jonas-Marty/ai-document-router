@@ -139,7 +139,11 @@ def link_to_cashflow(
 
 def _amount(value: str) -> Decimal:
     try:
-        amount = Decimal(value.strip()).quantize(Decimal("0.01"))
+        amount = Decimal(value.strip())
+        # NaN survives quantize and only fails at the comparison below, as a 500.
+        if not amount.is_finite():
+            raise InvalidOperation
+        amount = amount.quantize(Decimal("0.01"))
     except InvalidOperation as exc:
         raise ValidationError("Amount must be a number like 79.90.") from exc
     if amount <= 0:

@@ -596,6 +596,9 @@ class TestApi:
         )
         assert response.status_code == 404
 
-    def test_candidates_need_a_positive_amount(self, client: TestClient) -> None:
-        response = client.get("/api/v1/documents/nope/cashflow/candidates", params={"amount": "-1"})
+    @pytest.mark.parametrize("amount", ["-1", "0", "abc", "NaN", "sNaN", "Infinity"])
+    def test_candidates_need_a_positive_amount(self, client: TestClient, amount: str) -> None:
+        response = client.get(
+            "/api/v1/documents/nope/cashflow/candidates", params={"amount": amount}
+        )
         assert response.status_code == 422
