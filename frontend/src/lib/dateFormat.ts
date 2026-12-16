@@ -136,7 +136,9 @@ export function formatTimestamp(iso: string, pattern: string): string {
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** What was typed, read in the owner's format, as "YYYY-MM-DD"; null when it is not a real
- * date in that format. A day or month may be typed with or without its leading zero. */
+ * date in that format. A day or month may be typed with or without its leading zero, and the
+ * year with two digits or four whatever the format says, so "5.3.26" is quick to type in
+ * dd.MM.yyyy. */
 export function parseDate(text: string, pattern: string): string | null {
   const order: Kind[] = [];
   let source = "^";
@@ -146,7 +148,8 @@ export function parseDate(text: string, pattern: string): string | null {
       continue;
     }
     order.push(part.kind);
-    source += part.kind === "year" ? `(\\d{${part.token.length}})` : "(\\d{1,2})";
+    // Four digits tried first, so a year next to another part ("yyyyMMdd") reads as before.
+    source += part.kind === "year" ? "(\\d{4}|\\d{2})" : "(\\d{1,2})";
   }
   const match = new RegExp(`${source}$`).exec(text.trim());
   if (!match) return null;
