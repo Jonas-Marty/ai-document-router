@@ -332,7 +332,7 @@ class TestCandidates:
         self, session: Session, app_settings: AppSettings
     ) -> None:
         route = respx.get(f"{CF}/api/public/transactions").respond(
-            json={"transactions": [tx("t1", 79.9)]}
+            json={"transactions": [tx("t1", 79.9, occurred_on="2026-11-02")]}
         )
         document = make_document(session)
         result = cashflow_service.candidates(
@@ -341,10 +341,23 @@ class TestCandidates:
         assert result.preselected_id == "t1"
         assert [c.match for c in result.candidates] == ["exact"]
         assert result.candidates[0].transaction.amount == "79.90"
-        assert result.candidates[0].days_from_document == 13
+        assert result.candidates[0].days_from_document == 3
         params = route.calls.last.request.url.params
         assert params["amount"] == "79.90"
         assert (params["from"], params["to"]) == ("2026-10-27", "2026-12-14")
+
+    @respx.mock
+    @pytest.mark.parametrize("occurred_on", ["2026-11-03", "2026-10-26"])
+    def test_a_single_exact_match_more_than_three_days_away_is_not_preselected(
+        self, session: Session, app_settings: AppSettings, occurred_on: str
+    ) -> None:
+        respx.get(f"{CF}/api/public/transactions").respond(
+            json={"transactions": [tx("t1", 79.9, occurred_on=occurred_on)]}
+        )
+        document = make_document(session)
+        result = cashflow_service.candidates(session, app_settings, document.id, FACTS)
+        assert [c.transaction.id for c in result.candidates] == ["t1"]
+        assert result.preselected_id is None
 
     @respx.mock
     def test_two_exact_matches_preselect_nothing(
