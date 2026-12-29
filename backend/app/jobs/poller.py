@@ -39,7 +39,7 @@ from app.services import (
 )
 from app.services import settings as settings_service
 from app.services.documents import QUEUED_STATUSES
-from app.services.errors import AppError
+from app.services.errors import AppError, WebDAVConflict
 from app.services.extraction import ExtractedDocument
 from app.services.paths import is_within, normalize_path
 from app.services.times import to_storage, utc_now
@@ -285,8 +285,17 @@ def _follow_queued(
     ).first()
     if waiting is None:
         return False
-    locate.relocate(session, service, waiting, path)
+    _relocate(session, service, waiting, path)
     return True
+
+
+def _relocate(session: Session, service: WebDavService, document: Document, path: str) -> None:
+    """One file that cannot be followed must not end the pass for every other document."""
+    try:
+        locate.relocate(session, service, document, path)
+    except WebDAVConflict as exc:
+        session.rollback()
+        logger.warning("Not following %s to %s: %s", document.id, path, exc.message)
 
 
 def _is_ready(entry: WebDavEntry) -> bool:
@@ -361,7 +370,7 @@ def _record(
         if _is_gone(service, duplicate.webdav_path):
             # Not a second copy but the same scan under a new name, with no id to say so.
             duplicate.file_id = file_id
-            locate.relocate(session, service, duplicate, entry.path)
+            _relocate(session, service, duplicate, entry.path)
             return None
         logger.info("Skipping %s: same content as %s.", entry.path, duplicate.webdav_path)
         return None

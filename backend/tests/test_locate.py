@@ -225,6 +225,29 @@ class TestInbox:
         if with_id:
             assert cloud.reads == []
 
+    @pytest.mark.parametrize("with_id", [True, False])
+    def test_a_scan_that_cannot_be_followed_does_not_stop_the_pass(
+        self,
+        session: Session,
+        cloud: FakeNextcloud,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+        with_id: bool,
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf", with_id=with_id)
+        cloud.rename(f"{WATCH}/a.pdf", f"{WATCH}/b.pdf")
+        cloud.put(f"{WATCH}/c.pdf", b"another scan")
+
+        def refuse(*args: object) -> None:
+            raise WebDAVConflict("taken")
+
+        monkeypatch.setattr(locate, "relocate", refuse)
+
+        added = poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert len(added) == 1
+        assert document.webdav_path == f"{WATCH}/a.pdf"
+
     def test_works_on_a_server_without_ids(
         self, session: Session, app_settings: AppSettings
     ) -> None:
