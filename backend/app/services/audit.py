@@ -43,6 +43,7 @@ class Actor:
 CATEGORIES: dict[str, tuple[AuditAction, ...]] = {
     "documents": (
         AuditAction.document_ingested,
+        AuditAction.document_relocated,
         AuditAction.document_ocr_completed,
         AuditAction.document_ocr_failed,
         AuditAction.document_regenerate_requested,

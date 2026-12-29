@@ -58,6 +58,16 @@ class FakeService:
         self.bodies = bodies or {}
         self.read_paths: list[str] = []
 
+    def file_id(self, path: str) -> str | None:
+        """Like a server that reports no ids; test_locate.py covers one that does."""
+        return None
+
+    def exists(self, path: str) -> bool:
+        return any(entry.path == path for entry in self.entries)
+
+    def find_by_ids(self, file_ids: list[str]) -> dict[str, str]:
+        return {}
+
     def list_dir(self, path: str) -> list[WebDavEntry]:
         return self.entries
 

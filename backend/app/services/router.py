@@ -22,7 +22,7 @@ from app.models import (
     OcrStatus,
     Proposal,
 )
-from app.services import audit, knowledge, metrics, naming, searchable
+from app.services import audit, knowledge, locate, metrics, naming, searchable
 from app.services import settings as settings_service
 from app.services.audit import Actor
 from app.services.documents import get_document, proposal_fields
@@ -85,6 +85,7 @@ def approve(
     if watch_folder and is_within(normalize_path(watch_folder), folder):
         raise ValidationError("Can't file into the watch folder; it would be picked up again.")
 
+    locate.follow(session, webdav, document)
     extension = extension_of(document.original_filename)
     destination = normalize_path(f"{folder}/{stem}{extension}")
     source = normalize_path(document.webdav_path)
@@ -97,6 +98,15 @@ def approve(
     if webdav.exists(destination):
         raise FilenameCollision(
             f"'{stem}{extension}' already exists in {folder}. Choose a different name."
+        )
+    # A path belongs to one document. Found out after the move, this would be a file that
+    # moved and a record that says it did not.
+    if locate.is_claimed(
+        session, webdav, app_settings.user_id, destination, other_than=document.id
+    ):
+        raise FilenameCollision(
+            f"Another document was already filed as '{stem}{extension}' in {folder}, though its "
+            "file is gone. Choose a different name."
         )
 
     try:
@@ -240,6 +250,7 @@ def trash(
     if not app_settings.trash_folder_path:
         raise ValidationError("No trash folder is configured yet — set one in Settings.")
 
+    locate.follow(session, webdav, document)
     folder = normalize_path(app_settings.trash_folder_path)
     source = normalize_path(document.webdav_path)
     source_folder = parent_of(source)
@@ -251,7 +262,9 @@ def trash(
     # Trashing is a cleanup action; making the user rename something they are discarding
     # would be a strange thing to demand.
     destination = normalize_path(f"{folder}/{filename}")
-    if webdav.exists(destination):
+    if webdav.exists(destination) or locate.is_claimed(
+        session, webdav, app_settings.user_id, destination, other_than=document.id
+    ):
         stem, extension = _split_extension(filename)
         stamp = utc_now().strftime("%Y%m%d-%H%M%S")
         filename = f"{stem}_{stamp}{extension}"
@@ -307,6 +320,8 @@ def revert(
     if not entry.revertible:
         raise NotRevertible("That document has already been reverted.")
 
+    # Updates the entry too when the file was renamed or moved since.
+    locate.follow(session, webdav, document)
     current = normalize_path(f"{entry.final_folder_path}/{entry.final_filename}")
     # Back into the watch folder as it is now, under the original name, where it waits for a
     # new decision. Where it came from is only the fallback: the watch folder may have moved

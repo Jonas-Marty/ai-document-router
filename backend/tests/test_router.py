@@ -57,6 +57,10 @@ class FakeWebDav:
         self.replaced: list[tuple[str, bytes, str | None]] = []
         self.fail_replace: Exception | None = None
 
+    def file_id(self, path: str) -> str | None:
+        """Like a server that reports no ids; test_locate.py covers one that does."""
+        return None
+
     def replace(self, path: str, data: bytes, content_type: str | None = None) -> None:
         if self.fail_replace is not None:
             raise self.fail_replace

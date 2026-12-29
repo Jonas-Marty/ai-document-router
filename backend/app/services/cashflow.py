@@ -43,7 +43,7 @@ from app.schemas import (
     CashflowSplitPartRead,
     CashflowTransactionRead,
 )
-from app.services import audit, crypto, urls
+from app.services import audit, crypto, locate, urls
 from app.services.audit import Actor
 from app.services.documents import get_document
 from app.services.errors import AppError, ValidationError
@@ -642,6 +642,7 @@ def link_document(
     if document.status is not DocumentStatus.moved:
         raise ValidationError("Only a filed document can be linked to Cash-Flow.")
     connection = require_connection(settings)
+    locate.follow(session, webdav, document)
     path = document.webdav_path
     file_id = webdav.file_id(path)
     name = path.rsplit("/", 1)[-1]

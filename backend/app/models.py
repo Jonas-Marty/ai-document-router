@@ -107,6 +107,7 @@ class AuditAction(enum.StrEnum):
     document_trashed = "document.trashed"
     documents_dismissed = "documents.dismissed"
     document_reopened = "document.reopened"
+    document_relocated = "document.relocated"
     history_reverted = "history.reverted"
     document_cashflow_linked = "document.cashflow_linked"
     settings_updated = "settings.updated"
@@ -173,6 +174,9 @@ class Document(SQLModel, table=True):
     # The earlier document with these exact bytes, found when this one was ingested; its
     # analysis was reused rather than paid for again. Not a foreign key, like reading_id.
     same_file_as_id: str | None = None
+    # Nextcloud's id for the file (oc:fileid). It survives renames and moves, so it finds the
+    # file when webdav_path no longer does. None until seen, or on a server without ids.
+    file_id: str | None = Field(default=None, index=True)
 
 
 class Proposal(SQLModel, table=True):
@@ -466,7 +470,8 @@ class TestSet(SQLModel, table=True):
 
 class TestCase(SQLModel, table=True):
     """One file in a test set and its right answer, copied in when added: a later revert or
-    rename of the source must not change what a run is scored against."""
+    rename of the source must not change what a run is scored against. Only `path` follows a
+    rename, so the run can still read the file."""
 
     __tablename__ = "test_case"
     __table_args__ = (UniqueConstraint("test_set_id", "path", name="uq_test_case_set_path"),)

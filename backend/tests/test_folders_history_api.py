@@ -37,6 +37,10 @@ class FakeWebDav:
         self.moves: list[tuple[str, str]] = []
         self.mkdirs: list[str] = []
 
+    def file_id(self, path: str) -> str | None:
+        """Like a server that reports no ids; test_locate.py covers one that does."""
+        return None
+
     def list_dir(self, path: str) -> list[WebDavEntry]:
         if path not in self.listings:
             raise NotFoundError("That folder is no longer on the server.")

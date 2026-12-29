@@ -27,7 +27,16 @@ from app.models import (
     OcrStatus,
     ProposalStatus,
 )
-from app.services import analysis, audit, documents, extraction, lab, metrics, searchable
+from app.services import (
+    analysis,
+    audit,
+    documents,
+    extraction,
+    lab,
+    locate,
+    metrics,
+    searchable,
+)
 from app.services import settings as settings_service
 from app.services.documents import QUEUED_STATUSES
 from app.services.errors import AppError
@@ -167,6 +176,7 @@ def _run_for_user(session: Session, user_id: str) -> tuple[int, int, int, int]:
                 # Its cached extraction predates the text layer, so it must not be reused.
                 fresh.pop(document_id, None)
             ready, failed = analysis.run_batch(session, service, app_settings, fresh)
+            _follow_filed(session, service, user_id)
             # After the day's own documents, never instead of them, and on this thread so a
             # run never uses a connection at the same time (SPEC 6.4a). One interval's worth,
             # so a long run delays the next scan by at most about that much.
@@ -181,6 +191,15 @@ def _run_for_user(session: Session, user_id: str) -> tuple[int, int, int, int]:
             logger.exception("Poller pass failed for one user; carrying on with the rest.")
             return 0, 0, 0, 0
     return ingested, len(ocred), ready, failed
+
+
+def _follow_filed(session: Session, service: WebDavService, user_id: str) -> None:
+    """Housekeeping, so a server that refuses it must not cost the user the rest of the pass."""
+    try:
+        locate.sweep(session, service, user_id)
+    except AppError as exc:
+        session.rollback()
+        logger.warning("Couldn't check filed documents for renames: %s", exc.message)
 
 
 def build_service(session: Session, app_settings: AppSettings) -> WebDavService:
@@ -211,6 +230,7 @@ def ingest(
         return {}
 
     extracted: dict[str, ExtractedDocument] = {}
+    reports_ids = True
     for entry in entries:
         if len(extracted) >= config.poller_ingest_batch:
             logger.info("Ingest cap reached; remaining files wait for the next tick.")
@@ -225,12 +245,48 @@ def ingest(
         if known is not None:
             if known.status is DocumentStatus.dismissed:
                 _reopen(session, known)
+            elif known.file_id is None and known.status in QUEUED_STATUSES and reports_ids:
+                # Found before ids were kept.
+                known.file_id = _file_id(service, entry.path)
+                reports_ids = known.file_id is not None
+                session.add(known)
+                session.commit()
             continue
-        recorded = _record(session, service, app_settings.user_id, entry, watch_folder)
+        file_id = _file_id(service, entry.path) if reports_ids else None
+        if file_id is not None and _follow_queued(
+            session, service, app_settings.user_id, file_id, entry.path
+        ):
+            continue
+        recorded = _record(session, service, app_settings.user_id, entry, watch_folder, file_id)
         if recorded is not None:
             document, document_text = recorded
             extracted[document.id] = document_text
     return extracted
+
+
+def _file_id(service: WebDavService, path: str) -> str | None:
+    try:
+        return service.file_id(path)
+    except AppError as exc:
+        logger.debug("No file id for %s: %s", path, exc.message)
+        return None
+
+
+def _follow_queued(
+    session: Session, service: WebDavService, user_id: str, file_id: str, path: str
+) -> bool:
+    """Whether a file at a new path is one already waiting, renamed or moved in Nextcloud."""
+    waiting = session.exec(
+        select(Document).where(
+            Document.user_id == user_id,
+            Document.file_id == file_id,
+            Document.status.in_(QUEUED_STATUSES),  # type: ignore[attr-defined]
+        )
+    ).first()
+    if waiting is None:
+        return False
+    locate.relocate(session, service, waiting, path)
+    return True
 
 
 def _is_ready(entry: WebDavEntry) -> bool:
@@ -272,6 +328,7 @@ def _record(
     user_id: str,
     entry: WebDavEntry,
     watch_folder: str,
+    file_id: str | None,
 ) -> tuple[Document, ExtractedDocument] | None:
     """Download once and derive everything from those bytes."""
     try:
@@ -301,6 +358,11 @@ def _record(
         None,
     )
     if duplicate is not None:
+        if _is_gone(service, duplicate.webdav_path):
+            # Not a second copy but the same scan under a new name, with no id to say so.
+            duplicate.file_id = file_id
+            locate.relocate(session, service, duplicate, entry.path)
+            return None
         logger.info("Skipping %s: same content as %s.", entry.path, duplicate.webdav_path)
         return None
 
@@ -317,6 +379,7 @@ def _record(
         page_count=extracted.page_count,
         content_hash=extracted.content_hash,
         original_hash=extracted.content_hash,
+        file_id=file_id,
         scanned_at=to_storage(entry.modified or now),
         discovered_at=to_storage(now),
         status=DocumentStatus.pending,
@@ -362,6 +425,13 @@ def _record(
     metrics.documents_ingested.inc()
     logger.info("Ingested %s (%d bytes).", entry.path, extracted.file_size_bytes)
     return document, extracted
+
+
+def _is_gone(service: WebDavService, path: str) -> bool:
+    try:
+        return not service.exists(path)
+    except AppError:
+        return False
 
 
 def ocr_pending(session: Session, service: WebDavService, app_settings: AppSettings) -> list[str]:
