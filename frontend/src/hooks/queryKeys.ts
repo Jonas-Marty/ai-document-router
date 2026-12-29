@@ -56,6 +56,7 @@ export const queryKeys = {
   testSet: (id: string) => ["lab", "test-sets", id] as const,
   knowledge: ["knowledge"] as const,
   knownSenders: ["knowledge", "senders"] as const,
+  usedNameFields: ["knowledge", "used-fields"] as const,
   authConfig: ["auth", "config"] as const,
   currentUser: ["auth", "me"] as const,
 };

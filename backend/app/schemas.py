@@ -567,6 +567,13 @@ class KnownSenderRead(BaseModel):
     accounts: list[KnownAccountRead]
 
 
+class UsedNameFieldsRead(BaseModel):
+    sender: str
+    account: str | None
+    title: str | None
+    count: int
+
+
 class KnownSenderWrite(BaseModel):
     short_name: str
     aliases: list[str] = []

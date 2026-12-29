@@ -450,6 +450,14 @@ export interface KnownAccount {
   value: string;
 }
 
+/** A sender, account and title used together before; `count` is 0 for one only remembered. */
+export interface UsedNameFields {
+  sender: string;
+  account: string | null;
+  title: string | null;
+  count: number;
+}
+
 export interface KnownSenderWrite {
   short_name: string;
   aliases: string[];

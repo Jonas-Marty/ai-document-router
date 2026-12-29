@@ -10,6 +10,7 @@ from app.schemas import (
     KnownAccountRead,
     KnownSenderRead,
     KnownSenderWrite,
+    UsedNameFieldsRead,
 )
 from app.services import knowledge
 from app.services.audit import Actor
@@ -42,6 +43,16 @@ def update_knowledge(
 @router.get("/knowledge/senders")
 def list_senders(session: SessionDep, user: CurrentUserDep) -> list[KnownSenderRead]:
     return [_sender(entry) for entry in knowledge.list_senders(session, user.id)]
+
+
+@router.get("/knowledge/used-fields")
+def list_used_fields(session: SessionDep, user: CurrentUserDep) -> list[UsedNameFieldsRead]:
+    return [
+        UsedNameFieldsRead(
+            sender=used.sender, account=used.account, title=used.title, count=used.count
+        )
+        for used in knowledge.list_used_fields(session, user.id)
+    ]
 
 
 @router.put("/knowledge/senders/{sender_id}")

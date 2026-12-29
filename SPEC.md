@@ -620,6 +620,13 @@ export interface KnownAccount {
   value: string;
 }
 
+export interface UsedNameFields {
+  sender: string;
+  account: string | null;
+  title: string | null;
+  count: number;                // filed documents with exactly these; 0 = only remembered
+}
+
 export interface KnownSenderWrite {
   short_name: string;
   aliases: string[];
@@ -932,6 +939,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/knowledge` | — | `ArchiveKnowledge` |
 | PUT | `/knowledge` | `ArchiveKnowledge` | `ArchiveKnowledge` |
 | GET | `/knowledge/senders` | — | `KnownSender[]`, by short name, each with its accounts |
+| GET | `/knowledge/used-fields` | — | `UsedNameFields[]` — senders, accounts and titles used before, for suggestions while typing (6.3c) |
 | PUT | `/knowledge/senders/{id}` | `KnownSenderWrite` | `KnownSender` — rename, or change how it is written |
 | DELETE | `/knowledge/senders/{id}` | — | 204 — its accounts go with it |
 | DELETE | `/knowledge/accounts/{id}` | — | 204 |
@@ -1212,6 +1220,11 @@ normalised value when that run has at least 5 digits (`frankly 3a CH33 0070 0114
 `remember_sender` / `remember_account` (6.4), never beforehand and never silently. The
 Archive knowledge page can rename a sender, edit how it is written, and remove senders and
 accounts; it cannot add them.
+
+**Suggested while typing.** `GET /knowledge/used-fields` lists each sender, account and title
+combination of the owner's approved, not reverted documents with how often it was used, most
+used first, then the remembered senders and accounts. It feeds the review form only (8.3
+item 4); being listed here teaches the model nothing.
 
 **What the filing call is given.**
 - *Senders:* those whose short name or an alias appears in the normalised text, each as
@@ -1681,6 +1694,11 @@ filename and size shown above, muted.
    its own text input, on two columns from the `sm` breakpoint. Field errors show under the
    field. While the name is hand-written they stay in view but disabled, in a dashed group
    headed "Not used while the name is hand-written".
+   Sender, Account and Title suggest values used before (6.3c) while typing, in the same list
+   as the target folder: arrows move, Tab or Enter accepts and the cursor stays, Esc closes.
+   A value matches from its start or from the start of a later word, ignoring case; accounts
+   and titles used with the sender in the form come first, then the most used. A value typed
+   exactly as it was used before closes the list.
 4a. **Remember.** With fields, when the sender is not a known short name a checkbox
    "Remember “WIR Bank” as a sender" under Sender, and when the account is not known for
    that sender "Remember 738.953-48.5800 for WIR Bank" under Account. Both start unticked

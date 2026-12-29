@@ -26,7 +26,7 @@ export function ReviewList({ review, onPick }: ReviewListProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-border p-3">
         <InboxFilters
-          idPrefix="review"
+          idPrefix="review-list"
           state={filters}
           senders={review.senders}
           folders={review.folders}

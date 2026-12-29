@@ -64,6 +64,7 @@ import type {
   StepLimit,
   TestSet,
   TestSetDetail,
+  UsedNameFields,
 } from "./types";
 
 /** Everything the frontend can ask of the backend. Implemented once, by HttpApiClient --
@@ -165,6 +166,7 @@ export interface ApiClient {
   getKnowledge(): Promise<ArchiveKnowledge>;
   updateKnowledge(body: ArchiveKnowledge): Promise<ArchiveKnowledge>;
   listKnownSenders(): Promise<KnownSender[]>;
+  listUsedNameFields(): Promise<UsedNameFields[]>;
   updateKnownSender(id: string, body: KnownSenderWrite): Promise<KnownSender>;
   deleteKnownSender(id: string): Promise<void>;
   deleteKnownAccount(id: string): Promise<void>;
@@ -529,6 +531,10 @@ export class HttpApiClient implements ApiClient {
 
   listKnownSenders(): Promise<KnownSender[]> {
     return this.request<KnownSender[]>("GET", "/knowledge/senders");
+  }
+
+  listUsedNameFields(): Promise<UsedNameFields[]> {
+    return this.request<UsedNameFields[]>("GET", "/knowledge/used-fields");
   }
 
   updateKnownSender(id: string, body: KnownSenderWrite): Promise<KnownSender> {
