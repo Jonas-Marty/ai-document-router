@@ -1090,7 +1090,7 @@ it. Two checks do, both without a model, both asked for by the review and neithe
   they share at least 80% of their words (counted with repeats), or 60% when two or more dates
   agree, have at least one date or number of 5+ digits in common, and neither has one that
   contradicts the other's. Two that name themselves differently (receipt, invoice, reminder,
-  credit note, offer, order confirmation, delivery note; the first such word among the first 40) never
+  credit note, offer, order confirmation, delivery note; the first such word among the first 80) never
   match: a receipt repeats all of its invoice. Dates count in any common spelling, English month
   first included. Documents with the same bytes
   match however they were read. A contradiction needs a value on *each* side that the other

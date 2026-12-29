@@ -89,6 +89,10 @@ class TestSameText:
         whole = f"Invoice\n{body}\n{filler}\nWithout payment we send a reminder."
         assert same(whole, whole.removeprefix("Invoice\n"))
 
+    def test_a_heading_below_a_long_letterhead_counts(self) -> None:
+        letterhead = " ".join(f"line{n}" for n in range(45))
+        assert not same(f"{letterhead}\n{INVOICE}", f"{letterhead}\n{RECEIPT}")
+
     def test_a_kind_on_one_side_only_decides_nothing(self) -> None:
         body = INVOICE.replace("Invoice", "Document").replace("invoice", "document")
         assert same(f"Invoice\n{body}", body)
