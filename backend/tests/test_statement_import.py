@@ -149,13 +149,19 @@ class TestReadingTheReply:
             "statement_numbers": [
                 "4111 1111 1111 1111",
                 "4111-1111-1111-1111",
+                "4111 1111 1111 1112",
                 "1234 56XX XXXX 1234",
                 IBAN,
             ],
         }
         statement = ai._validate_statement(reply)
         assert statement is not None
-        assert statement.numbers == ("411111XXXXXX1111", "1234 56XX XXXX 1234", IBAN)
+        assert statement.numbers == (
+            "411111XXXXXX1111",
+            "411111XXXXXX1112",
+            "1234 56XX XXXX 1234",
+            IBAN,
+        )
 
     def test_both_prompts_describe_every_field_the_schema_asks_for(self) -> None:
         for prompt, schema in (
