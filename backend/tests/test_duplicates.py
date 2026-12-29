@@ -83,6 +83,16 @@ class TestSameText:
         assert not same(INVOICE, RECEIPT)
         assert same(RECEIPT, RECEIPT.replace("Example", "Examp1e"))
 
+    def test_a_lost_heading_does_not_make_it_another_kind(self) -> None:
+        body = INVOICE.replace("Invoice", "Document").replace("invoice", "document")
+        filler = " ".join(f"clause{n}" for n in range(60))
+        whole = f"Invoice\n{body}\n{filler}\nWithout payment we send a reminder."
+        assert same(whole, whole.removeprefix("Invoice\n"))
+
+    def test_a_kind_on_one_side_only_decides_nothing(self) -> None:
+        body = INVOICE.replace("Invoice", "Document").replace("invoice", "document")
+        assert same(f"Invoice\n{body}", body)
+
     def test_invoices_of_two_months_with_english_dates(self) -> None:
         other = INVOICE.replace("October", "September").replace("0012", "0011")
         assert not same(INVOICE, other)

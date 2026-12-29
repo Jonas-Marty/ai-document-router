@@ -91,6 +91,9 @@ _KINDS = {
     "confirmation": ("auftragsbestätigung", "bestellbestätigung"),
     "delivery": ("lieferschein",),
 }
+# Words from the start in which that heading is looked for: past a letterhead and an address,
+# but short of the small print, where "reminder" or "offer" says nothing about the document.
+HEADING_WORDS = 40
 _KIND_OF = {word: kind for kind, words in _KINDS.items() for word in words}
 
 _NAME_DATE = re.compile(r"^((?:19|20)\d{2})[-._ ]?(\d{2})[-._ ]?(\d{2})(?!\d)")
@@ -103,7 +106,7 @@ class Fingerprint:
     # "2026-01-18", or "2026-01" where only a month is named.
     dates: frozenset[str]
     numbers: frozenset[str]
-    # By the first such word, since the title comes before "Invoice number" in a receipt.
+    # By the first such word near the top: in a receipt the title comes before "Invoice number".
     kind: str | None
 
 
@@ -141,7 +144,7 @@ def fingerprint(text: str) -> Fingerprint:
         words=Counter(words),
         dates=frozenset(dates),
         numbers=frozenset(n for n in numbers if len(n) >= MIN_NUMBER_DIGITS),
-        kind=next((_KIND_OF[word] for word in words if word in _KIND_OF), None),
+        kind=next((_KIND_OF[word] for word in words[:HEADING_WORDS] if word in _KIND_OF), None),
     )
 
 
