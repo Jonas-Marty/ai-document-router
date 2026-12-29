@@ -1676,10 +1676,10 @@ def _validate_statement(parsed: dict[str, object]) -> Statement | None:
 def mask_card(text: str) -> str:
     """A complete card number keeps only its first six and last four digits, which is all it
     takes to recognise the card. Cash-Flow masks the same way; this keeps it out of here too."""
-    digits = re.sub(r"[ .\-]", "", text)
-    checked = re.fullmatch(r"[2-6]\d{12,18}", digits) and _luhn(digits)
-    # Printed in fours it is a card too, even when a misread digit breaks its check.
-    if not checked and not re.fullmatch(r"[1-9]\d{3}(?:[ -]\d{4}){3}", text):
+    # Printed in fours it is a card, even when a misread digit breaks its check.
+    printed = re.match(r"\D*([1-9]\d{3}(?:[\s-]+\d{4}){3})(?![\s-]*\d)", text)
+    digits = re.sub(r"[\s.-]", "", printed[1] if printed else text)
+    if not printed and not (re.fullmatch(r"[2-6]\d{12,18}", digits) and _luhn(digits)):
         return text
     return f"{digits[:6]}{'X' * (len(digits) - 10)}{digits[-4:]}"
 

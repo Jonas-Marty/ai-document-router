@@ -163,6 +163,22 @@ class TestReadingTheReply:
             IBAN,
         )
 
+    @pytest.mark.parametrize(
+        "printed",
+        [
+            "4111\u00a01111\u00a01111\u00a01112",
+            "4111  1111  1111  1112",
+            "Visa 4111 1111 1111 1112 (Gold)",
+            "4111-1111-1111-1112",
+        ],
+    )
+    def test_a_card_number_with_a_misread_digit_is_masked_too(self, printed: str) -> None:
+        assert ai.mask_card(printed) == "411111XXXXXX1112"
+
+    @pytest.mark.parametrize("number", [IBAN, "1234 56XX XXXX 1234", "60-123456-7", "738.953-48"])
+    def test_other_numbers_stay_as_printed(self, number: str) -> None:
+        assert ai.mask_card(number) == number
+
     def test_both_prompts_describe_every_field_the_schema_asks_for(self) -> None:
         for prompt, schema in (
             (ai.SYSTEM_PROMPT, ai.proposal_schema()),
