@@ -37,6 +37,18 @@ PAYSLIP = (
     "AHV 416.05 Pensionskasse 512.40 Nettolohn 7'006.30 Bei Fragen wenden Sie sich an uns"
 )
 
+INVOICE = (
+    "Invoice\nInvoice number JONVJOLF-0012\nDate of issue October 30, 2026\n"
+    "Date due October 30, 2026\nExample Software, PBC 548 Market Street San Francisco\n"
+    "Bill to Jane Doe Bahnhofstrasse 12 6430 Schwyz Switzerland VAT CHE-123.456.789\n"
+    "Monthly plan Oct 30 - Nov 30, 2026 Qty 1 Unit price CHF 20.00 Amount CHF 20.00\n"
+    "Subtotal CHF 20.00 Total CHF 20.00 Amount due CHF 20.00"
+)
+RECEIPT = (
+    INVOICE.replace("Invoice\n", "Receipt\n", 1).replace("Date due", "Date paid")
+    + "\nReceipt number 2431-9635 Payment history Visa 4242"
+)
+
 
 def same(a: str, b: str) -> bool:
     return same_text(fingerprint(a), fingerprint(b))
@@ -65,6 +77,33 @@ class TestSameText:
 
     def test_the_same_dates_written_differently_agree(self) -> None:
         assert same(statement(), statement("18.1.26"))
+
+    def test_a_receipt_is_not_its_invoice(self) -> None:
+        # The receipt has all the invoice has, so nothing in it contradicts the invoice.
+        assert not same(INVOICE, RECEIPT)
+        assert same(RECEIPT, RECEIPT.replace("Example", "Examp1e"))
+
+    def test_invoices_of_two_months_with_english_dates(self) -> None:
+        other = INVOICE.replace("October", "September").replace("0012", "0011")
+        assert not same(INVOICE, other)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "October 30, 2026",
+            "Oct 30 2026",
+            "30 October 2026",
+            "30th October 2026",
+            "30. Oktober 2026",
+            "30.10.2026",
+            "30. 10. 2026",
+            "30/10/26",
+            "30-10-2026",
+            "2026-10-30",
+        ],
+    )
+    def test_one_date_however_it_is_printed(self, text: str) -> None:
+        assert fingerprint(f"Date {text} CHF 20.00").dates == {"2026-10-30"}
 
     def test_a_form_without_a_common_date_needs_nearly_all_its_words(self) -> None:
         form = "Quittung Nummer 4711882 " + " ".join(f"feld{n}" for n in range(30))

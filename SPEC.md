@@ -1089,8 +1089,12 @@ it. Two checks do, both without a model, both asked for by the review and neithe
   every other document of the same user, whatever its status. They are the same document when
   they share at least 80% of their words (counted with repeats), or 60% when two or more dates
   agree, have at least one date or number of 5+ digits in common, and neither has one that
-  contradicts the other's. Documents with the same bytes match however they were read. A contradiction needs a value on *each*
-  side that the other lacks, since a poor scan loses lines. Long numbers one digit apart count
+  contradicts the other's. Two that name themselves differently (receipt, invoice, reminder,
+  credit note, offer, order confirmation, delivery note; the first such word in the text) never
+  match: a receipt repeats all of its invoice. Dates count in any common spelling, English month
+  first included. Documents with the same bytes
+  match however they were read. A contradiction needs a value on *each* side that the other
+  lacks, since a poor scan loses lines. Long numbers one digit apart count
   as one misread number; dates must agree exactly, because one digit is all that separates two
   monthly payslips. A text under 10 words is not compared. The `same_file_as` document is left out.
 - **Name** (`/documents/{id}/similar-names`), for files in the target folder the app never
