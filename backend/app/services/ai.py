@@ -1663,7 +1663,7 @@ def _validate_statement(parsed: dict[str, object]) -> Statement | None:
     for item in listed if isinstance(listed, list) else []:
         # A number alone may come back as JSON's number type.
         text = str(item) if isinstance(item, str | int) and not isinstance(item, bool) else ""
-        text = _mask_card(" ".join(text.split()))
+        text = mask_card(" ".join(text.split()))
         if any(ch.isdigit() for ch in text) and len(text) <= STATEMENT_NUMBER_MAX:
             numbers.append(text)
     return Statement(
@@ -1673,7 +1673,7 @@ def _validate_statement(parsed: dict[str, object]) -> Statement | None:
     )
 
 
-def _mask_card(text: str) -> str:
+def mask_card(text: str) -> str:
     """A complete card number keeps only its first six and last four digits, which is all it
     takes to recognise the card. Cash-Flow masks the same way; this keeps it out of here too."""
     digits = re.sub(r"[ .\-]", "", text)

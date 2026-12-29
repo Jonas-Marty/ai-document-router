@@ -830,7 +830,8 @@ def import_statement(
             "file_id": file_id if file_id and file_id.isdecimal() else None,
             "external_id": file_id or _path_key(path),
             "name": name[:200],
-            "account_numbers": request.numbers,
+            # Masked again: the request may hold anything, whatever the panel offered.
+            "account_numbers": [ai.mask_card(number.strip()) for number in request.numbers],
         },
         client=client,
         not_found="That account is no longer in Cash-Flow.",

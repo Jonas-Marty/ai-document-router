@@ -269,6 +269,24 @@ class TestImporting:
         assert "0076" not in json.dumps(entry.details)
 
     @respx.mock
+    def test_a_full_card_number_in_the_request_never_leaves(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        route = respx.post(f"{CF}/api/public/statement-imports").respond(
+            202, json={"import": {"id": "imp-1"}}
+        )
+        cashflow_service.import_statement(
+            session,
+            FakeWebDav(),  # type: ignore[arg-type]
+            app_settings,
+            make_document(session, DocumentStatus.moved).id,
+            StatementImportRequest(account_id="acc-1", numbers=["4111 1111 1111 1111 "]),
+            actor=ACTOR,
+        )
+        sent = json.loads(route.calls.last.request.content)
+        assert sent["account_numbers"] == ["411111XXXXXX1111"]
+
+    @respx.mock
     def test_without_a_file_id_the_key_comes_from_the_path(
         self, session: Session, app_settings: AppSettings
     ) -> None:
