@@ -76,6 +76,7 @@ function doc(id: string, suggestedName: string, overrides: Partial<Document> = {
     page_count: 1,
     scanned_at: "2026-05-18T10:00:00Z",
     status: "pending",
+    gone: false,
     skip_count: 0,
     proposal_status: "ready",
     analysis_stage: null,
@@ -148,6 +149,7 @@ function cardOf(document: Document): InboxCard {
     error: null,
     history_entry_id: null,
     revertible: false,
+    gone: false,
     processed_at: null,
   };
 }
@@ -512,6 +514,16 @@ describe("ReviewPage", () => {
     );
 
     await waitFor(() => expect(location()).toHaveTextContent("/review/2"));
+  });
+
+  it("says when the file was deleted in Nextcloud meanwhile", async () => {
+    renderReview([SWISSCOM], {
+      path: "/review/9",
+      extra: [{ ...doc("9", "Old"), status: "dismissed", gone: true }],
+    });
+
+    expect(await screen.findByText("This file is no longer in Nextcloud.")).toBeInTheDocument();
+    expect(screen.getByText(/Restore the file and it comes back/)).toBeInTheDocument();
   });
 
   it("says when the document in the URL was filed meanwhile, and offers the list", async () => {

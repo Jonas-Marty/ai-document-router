@@ -18,9 +18,9 @@ from app.models import (
     TestCase,
     TestCaseSource,
 )
-from app.services import locate, router
+from app.services import documents, inbox, locate, router
 from app.services.audit import Actor
-from app.services.errors import FilenameCollision, NotFoundError, NotRevertible, WebDAVConflict
+from app.services.errors import NotFoundError, NotRevertible, WebDAVConflict
 from app.services.extraction import sha256
 from app.services.paths import is_within
 from app.services.times import utc_now
@@ -40,6 +40,7 @@ class FakeNextcloud:
         self.files: dict[str, tuple[str, bytes]] = {}
         self.reports_ids = reports_ids
         self.reads: list[str] = []
+        self.made: list[str] = []
         self.roots = [WATCH, ROOT, TRASH]
         self._next = 100
 
@@ -60,6 +61,7 @@ class FakeNextcloud:
                 path=file,
                 name=file.rsplit("/", 1)[-1],
                 is_dir=False,
+                size_bytes=len(self.files[file][1]),
                 modified=utc_now() - timedelta(hours=1),
                 content_type="application/pdf",
             )
@@ -85,7 +87,7 @@ class FakeNextcloud:
         yield self.files[path][1]
 
     def mkdir_p(self, path: str) -> None:
-        pass
+        self.made.append(path)
 
     def move(self, source: str, destination: str) -> None:
         if source not in self.files:
@@ -370,11 +372,10 @@ class TestInbox:
 
         with pytest.raises(WebDAVConflict, match="a different one"):
             approve(session, cloud, app_settings, document, "Filed")
-        with pytest.raises(WebDAVConflict, match="a different one"):
+        with pytest.raises(NotFoundError, match="left the inbox"):
             router.trash(session, cloud, app_settings, document.id, actor=ACTOR)  # type: ignore[arg-type]
 
         assert set(cloud.files) == {f"{WATCH}/scan.pdf"}
-        assert document.status is DocumentStatus.pending
 
     def test_a_failed_search_does_not_let_another_file_through(
         self,
@@ -469,7 +470,8 @@ class TestFiled:
         with pytest.raises(NotRevertible):
             router.revert(session, cloud, OWNER, entry.id, actor=ACTOR)  # type: ignore[arg-type]
 
-        assert entry.revertible is False
+        assert entry.revertible is True
+        assert document.gone_since is not None
 
     def test_undo_leaves_another_file_with_the_same_name_alone(
         self, session: Session, cloud: FakeNextcloud
@@ -508,17 +510,172 @@ class TestFiled:
         assert document.webdav_path == f"{ROOT}/Bill.pdf"
         assert earlier.webdav_path == f"{ROOT}/Bill 1.pdf"
 
-    def test_a_name_a_deleted_file_still_holds_is_refused_before_the_move(
+
+class TestDeletedWhileWaiting:
+    @pytest.mark.parametrize("with_id", [True, False])
+    def test_leaves_the_queue(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings, with_id: bool
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf", with_id=with_id)
+        add(session, cloud, f"{WATCH}/b.pdf")
+        del cloud.files[f"{WATCH}/a.pdf"]
+
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert document.status is DocumentStatus.dismissed
+        assert document.gone_since is not None
+        assert inbox.counts(session, OWNER) == {"analyse": 0, "ready": 1, "done": 0, "trashed": 0}
+
+    def test_comes_back_with_its_proposal_when_restored(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+        file = cloud.files.pop(f"{WATCH}/a.pdf")
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+        cloud.files[f"{WATCH}/a.pdf"] = file
+
+        added = poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert added == {}
+        assert document.status is DocumentStatus.pending
+        assert document.gone_since is None
+        assert document.proposal_status is ProposalStatus.ready
+
+    def test_comes_back_when_the_same_scan_is_uploaded_again(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+        _, body = cloud.files.pop(f"{WATCH}/a.pdf")
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+        new_id = cloud.put(f"{WATCH}/b.pdf", body)
+
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert session.exec(select(Document)).one().id == document.id
+        assert (document.webdav_path, document.file_id) == (f"{WATCH}/b.pdf", new_id)
+        assert document.status is DocumentStatus.pending
+
+    def test_another_scan_under_its_name_is_a_new_document(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        """Also when both happen between two ticks, which the size gives away."""
+        document = add(session, cloud, f"{WATCH}/scan.pdf")
+        cloud.put(f"{WATCH}/scan.pdf", b"another scan altogether")
+
+        added = poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert document.gone_since is not None
+        assert len(added) == 1
+        assert document.id not in added
+
+    def test_stays_while_the_search_fails(
+        self,
+        session: Session,
+        cloud: FakeNextcloud,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+        cloud.files.clear()
+
+        def fail(file_ids: list[str]) -> dict[str, str]:
+            raise WebDAVError("no search")
+
+        monkeypatch.setattr(cloud, "find_by_ids", fail)
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert document.status is DocumentStatus.pending
+
+    def test_moved_out_of_the_inbox_is_not_deleted(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+        cloud.rename(f"{WATCH}/a.pdf", "/Private/a.pdf")
+
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert document.status is DocumentStatus.pending
+
+    def test_approving_it_says_so_and_creates_no_folder(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+        cloud.files.clear()
+
+        for _ in range(2):
+            with pytest.raises(NotFoundError, match="no longer in Nextcloud"):
+                approve(session, cloud, app_settings, document, "Filed")
+
+        assert cloud.made == []
+
+
+class TestDeletedAfterFiling:
+    def gone(self, session: Session, cloud: FakeNextcloud) -> tuple[Document, tuple[str, bytes]]:
+        document = add(session, cloud, f"{ROOT}/Bill.pdf", DocumentStatus.moved)
+        file = cloud.files.pop(f"{ROOT}/Bill.pdf")
+        locate.sweep(session, cloud, OWNER)  # type: ignore[arg-type]
+        return document, file
+
+    def card(self, session: Session) -> inbox.Card:
+        return inbox.page(session, None, OWNER, group=inbox.Group.done).items[0]
+
+    def test_stays_in_done_marked_and_without_undo(
+        self, session: Session, cloud: FakeNextcloud
+    ) -> None:
+        document, _ = self.gone(session, cloud)
+
+        card = self.card(session)
+        assert document.status is DocumentStatus.moved
+        assert (card.gone, card.revertible, card.folder) == (True, False, ROOT)
+
+    def test_a_restored_file_is_a_normal_document_again(
+        self, session: Session, cloud: FakeNextcloud
+    ) -> None:
+        _, file = self.gone(session, cloud)
+        cloud.files[f"{ROOT}/Bill.pdf"] = file
+
+        locate.sweep(session, cloud, OWNER)  # type: ignore[arg-type]
+
+        card = self.card(session)
+        assert (card.gone, card.revertible) == (False, True)
+
+    def test_its_name_can_be_used_again(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        old, _ = self.gone(session, cloud)
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+
+        approve(session, cloud, app_settings, document, "Bill")
+        locate.sweep(session, cloud, OWNER)  # type: ignore[arg-type]
+
+        assert document.webdav_path == old.webdav_path == f"{ROOT}/Bill.pdf"
+        assert (document.gone_since is None, old.gone_since is None) == (True, False)
+        with pytest.raises(WebDAVConflict, match="a different one"):
+            locate.read(session, cloud, old)  # type: ignore[arg-type]
+
+    def test_its_name_is_free_before_the_poller_noticed(
         self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
     ) -> None:
         add(session, cloud, f"{ROOT}/Bill.pdf", DocumentStatus.moved)
         cloud.files.clear()
         document = add(session, cloud, f"{WATCH}/a.pdf")
 
-        with pytest.raises(FilenameCollision, match="its file is gone"):
-            approve(session, cloud, app_settings, document, "Bill")
+        approve(session, cloud, app_settings, document, "Bill")
 
-        assert set(cloud.files) == {f"{WATCH}/a.pdf"}
+        assert document.webdav_path == f"{ROOT}/Bill.pdf"
+
+    def test_the_same_scan_again_is_told_the_earlier_copy_is_gone(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        _, (_, body) = self.gone(session, cloud)
+        cloud.put(f"{WATCH}/again.pdf", body)
+
+        (new_id,) = poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        new = session.get(Document, new_id)
+        assert new is not None
+        same = documents.same_file_as(session, new)
+        assert same is not None and same.gone
 
 
 def test_the_fake_matches_the_service() -> None:

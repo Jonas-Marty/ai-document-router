@@ -98,6 +98,8 @@ class DocumentRead(BaseModel):
     page_count: int | None
     scanned_at: datetime
     status: DocumentStatus
+    # Its file was deleted in Nextcloud (SPEC 6.2d).
+    gone: bool = False
     skip_count: int
     proposal_status: ProposalStatus
     proposal: AIProposalRead | None
@@ -154,6 +156,7 @@ class DocumentRead(BaseModel):
             page_count=document.page_count,
             scanned_at=document.scanned_at,
             status=document.status,
+            gone=document.gone_since is not None,
             skip_count=document.skip_count,
             proposal_status=document.proposal_status,
             proposal=proposal,
@@ -187,6 +190,8 @@ class SameFileRead(BaseModel):
     status: DocumentStatus
     path: str
     discovered_at: datetime
+    # Its file was deleted in Nextcloud; `path` is where it last was.
+    gone: bool = False
 
     @field_serializer("discovered_at")
     def _serialize_discovered_at(self, value: datetime) -> str:
@@ -203,6 +208,7 @@ class SimilarDocumentRead(BaseModel):
     status: DocumentStatus | None = None
     discovered_at: datetime | None = None
     filed_at: datetime | None = None
+    gone: bool = False
 
     @field_serializer("discovered_at", "filed_at")
     def _serialize_times(self, value: datetime | None) -> str | None:
@@ -249,6 +255,7 @@ class InboxCardRead(BaseModel):
     error: str | None
     history_entry_id: str | None
     revertible: bool
+    gone: bool
     processed_at: datetime | None
 
     @field_serializer("scanned_at")

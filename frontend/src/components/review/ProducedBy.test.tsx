@@ -29,6 +29,7 @@ const DOCUMENT: Document = {
   page_count: 1,
   scanned_at: "2026-05-18T10:00:00Z",
   status: "pending",
+  gone: false,
   skip_count: 0,
   proposal_status: "ready",
   analysis_stage: null,

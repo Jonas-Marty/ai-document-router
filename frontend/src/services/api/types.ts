@@ -56,6 +56,7 @@ export interface Document {
   page_count: number | null;
   scanned_at: string; // ISO 8601 with UTC offset
   status: DocumentStatus;
+  gone: boolean; // its file was deleted in Nextcloud
   skip_count: number;
   proposal_status: ProposalStatus;
   proposal: AIProposal | null;
@@ -82,6 +83,7 @@ export interface SameFile {
   status: DocumentStatus; // where that one is now: filed, trashed, or still in the inbox
   path: string;
   discovered_at: string; // ISO 8601 with UTC offset
+  gone: boolean; // its file was deleted in Nextcloud; `path` is where it last was
 }
 
 /** What the document in review may be a second scan of. `id` is null for a file in the target
@@ -92,6 +94,7 @@ export interface SimilarDocument {
   status: DocumentStatus | null;
   discovered_at: string | null; // ISO 8601 with UTC offset
   filed_at: string | null;
+  gone: boolean;
 }
 
 export interface SimilarNamesQuery {
@@ -171,6 +174,8 @@ export interface InboxCard {
   error: string | null;
   history_entry_id: string | null;
   revertible: boolean;
+  /** Its file was deleted in Nextcloud; `folder` is where it last was. */
+  gone: boolean;
   processed_at: string | null;
 }
 

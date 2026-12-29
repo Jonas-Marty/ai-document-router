@@ -962,10 +962,10 @@ class TestRevert:
         with pytest.raises(NotRevertible):
             router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
 
-    def test_a_moved_file_flips_revertible_off(
+    def test_a_missing_file_is_refused_but_not_for_good(
         self, session: Session, webdav: FakeWebDav, app_settings: AppSettings
     ) -> None:
-        """SPEC 6.4: so the UI stops offering an action that cannot work."""
+        """SPEC 6.4: it can be restored in Nextcloud, and then put back after all."""
         _, entry = self._approve(session, webdav, app_settings)
         webdav.existing.discard(f"{ROOT}/Filed.pdf")
         webdav.moves.clear()
@@ -974,7 +974,7 @@ class TestRevert:
             router_service.revert(session, webdav, OWNER, entry.id, actor=TEST_ACTOR)  # type: ignore[arg-type]
 
         session.refresh(entry)
-        assert entry.revertible is False
+        assert entry.revertible is True
         assert webdav.moves == []
 
     def test_unknown_entry_is_not_revertible(self, session: Session, webdav: FakeWebDav) -> None:

@@ -2,7 +2,7 @@ import enum
 from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, Column, LargeBinary, UniqueConstraint
+from sqlalchemy import JSON, Column, Index, LargeBinary, UniqueConstraint, text
 from sqlmodel import Field, SQLModel
 
 
@@ -108,6 +108,8 @@ class AuditAction(enum.StrEnum):
     documents_dismissed = "documents.dismissed"
     document_reopened = "document.reopened"
     document_relocated = "document.relocated"
+    document_gone = "document.gone"
+    document_returned = "document.returned"
     history_reverted = "history.reverted"
     document_cashflow_linked = "document.cashflow_linked"
     settings_updated = "settings.updated"
@@ -129,7 +131,16 @@ class AuditAction(enum.StrEnum):
 class Document(SQLModel, table=True):
     __tablename__ = "document"
     # Unique per owner, not globally: two people's Nextclouds can both hold /Scans/Inbox/scan.pdf.
-    __table_args__ = (UniqueConstraint("user_id", "webdav_path", name="uq_document_user_path"),)
+    # A deleted file's name can be used again, so a document marked gone does not hold its path.
+    __table_args__ = (
+        Index(
+            "uq_document_user_path",
+            "user_id",
+            "webdav_path",
+            unique=True,
+            sqlite_where=text("gone_since IS NULL"),
+        ),
+    )
 
     id: str = Field(default_factory=_uuid, primary_key=True)
     # Whose Nextcloud the file is on. Every read and write is scoped by it (SPEC 6.5).
@@ -177,6 +188,9 @@ class Document(SQLModel, table=True):
     # Nextcloud's id for the file (oc:fileid). It survives renames and moves, so it finds the
     # file when webdav_path no longer does. None until seen, or on a server without ids.
     file_id: str | None = Field(default=None, index=True)
+    # When the file was found to be deleted outside the app (SPEC 6.2d). webdav_path is then
+    # where it last was. One that was waiting is `dismissed` as well, until it comes back.
+    gone_since: datetime | None = None
 
 
 class Proposal(SQLModel, table=True):

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { similarContentUrl, useSimilarDocuments, useSimilarNames } from "@/hooks/useDocument";
+import { cn } from "@/lib/utils";
 import type {
   Document,
   DocumentStatus,
@@ -37,7 +38,11 @@ export function RescanNotes({
       {sameFile && (
         <Note
           title="Same file as an earlier one"
-          body={`Found on ${format.dayOf(sameFile.discovered_at)}${SAME_FILE_STATE[sameFile.status]}`}
+          body={
+            sameFile.gone
+              ? `Found on ${format.dayOf(sameFile.discovered_at)}. ${ONLY_COPY}`
+              : `Found on ${format.dayOf(sameFile.discovered_at)}${SAME_FILE_STATE[sameFile.status]}`
+          }
         >
           <EarlierDocument file={{ ...sameFile, filed_at: null }} />
         </Note>
@@ -50,9 +55,12 @@ export function RescanNotes({
               : `Looks like a re-scan of ${similar.length} documents`
           }
           body={
-            similar.length === 1 && similar[0]
+            (similar.length === 1 && similar[0]
               ? `Same text, dates and numbers as ${describe(similar[0], format.dayOf)}.`
-              : "Same text, dates and numbers."
+              : "Same text, dates and numbers.") +
+            (similar.every((file) => file.gone) && (!sameFile || sameFile.gone)
+              ? ` ${ONLY_COPY}`
+              : "")
           }
         >
           {similar.map((file) => (
@@ -82,6 +90,9 @@ export function RescanNotes({
   );
 }
 
+// Said outright: Trash is the usual answer to these notes, and here it would be the wrong one.
+const ONLY_COPY = "It is no longer in Nextcloud, so this may be your only copy.";
+
 const SAME_FILE_STATE: Record<DocumentStatus, string> = {
   moved: " and already filed.",
   trashed: " and moved to the trash.",
@@ -92,6 +103,7 @@ const SAME_FILE_STATE: Record<DocumentStatus, string> = {
 };
 
 function describe(file: SimilarDocument, dayOf: (iso: string) => string): string {
+  if (file.gone && file.status !== "moved") return "an earlier scan";
   switch (file.status) {
     case "moved":
       return file.filed_at ? `a document filed on ${dayOf(file.filed_at)}` : "a filed document";
@@ -133,6 +145,26 @@ function EarlierDocument({
   const slash = file.path.lastIndexOf("/");
   const name = file.path.slice(slash + 1);
   const folder = file.path.slice(0, slash) || "/";
+  const details = (
+    <span className="min-w-0 flex-1">
+      <span
+        className={cn(
+          "block font-mono text-[13px] font-medium break-words",
+          !file.gone && "underline underline-offset-3",
+        )}
+      >
+        {name}
+      </span>
+      <span className="block text-[13px] break-words text-muted-foreground">
+        {file.gone
+          ? `No longer in Nextcloud, last in ${folder}`
+          : where(file, folder, format.dayOf)}
+      </span>
+    </span>
+  );
+  const row =
+    "flex min-h-11 items-center gap-3 rounded-md border border-amber-600/30 bg-background px-3 py-2.5 text-foreground dark:border-amber-400/30";
+  if (file.gone) return <div className={row}>{details}</div>;
   return (
     <a
       href={similarContentUrl(file)}
@@ -140,16 +172,12 @@ function EarlierDocument({
       rel="noopener noreferrer"
       title="Open in a new tab"
       aria-label={`Open ${name} in a new tab`}
-      className="flex min-h-11 items-center gap-3 rounded-md border border-amber-600/30 bg-background px-3 py-2.5 text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-400/30"
+      className={cn(
+        row,
+        "transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      )}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block font-mono text-[13px] font-medium break-words underline underline-offset-3">
-          {name}
-        </span>
-        <span className="block text-[13px] break-words text-muted-foreground">
-          {where(file, folder, format.dayOf)}
-        </span>
-      </span>
+      {details}
       <span className="flex shrink-0 items-center gap-1.5 font-medium">
         Open
         <ExternalLink className="size-4" aria-hidden="true" />

@@ -62,6 +62,7 @@ function card(id: string, name: string, folder: string | null): InboxCard {
     error: null,
     history_entry_id: "h",
     revertible: true,
+    gone: false,
     processed_at: "2026-11-02T09:00:00Z",
   };
 }

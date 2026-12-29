@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, FileText, Loader2, PauseCircle, PenLine } from "lucide-react";
+import { AlertTriangle, Clock, FileText, FileX, Loader2, PauseCircle, PenLine } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -162,13 +162,19 @@ export function InboxCardView({
         {card.name && card.name !== card.original_filename && (
           <p className="text-xs break-all text-muted-foreground">{card.original_filename}</p>
         )}
+        {card.gone && (
+          <p className="flex items-start gap-1 text-sm text-amber-800 dark:text-amber-300">
+            <FileX className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>No longer in Nextcloud</span>
+          </p>
+        )}
         {card.folder &&
           (open ? (
             <p className="font-mono text-xs break-all text-muted-foreground">{card.folder}</p>
           ) : (
             // Where it is now, said in words: a bare path read as a note, not a destination.
             <p className="text-xs break-all text-muted-foreground">
-              {group === "done" ? "Filed in" : "In the trash folder"}{" "}
+              {card.gone ? "Last in" : group === "done" ? "Filed in" : "In the trash folder"}{" "}
               <span className="font-mono text-foreground">{card.folder}</span>
             </p>
           ))}
@@ -210,7 +216,13 @@ export function InboxCardView({
             type="button"
             size="sm"
             disabled={!card.revertible}
-            title={card.revertible ? undefined : "Already put back, or the file has moved since."}
+            title={
+              card.revertible
+                ? undefined
+                : card.gone
+                  ? "Restore the file in Nextcloud first."
+                  : "Already put back."
+            }
             onClick={onReviewAgain}
           >
             <PenLine aria-hidden="true" />

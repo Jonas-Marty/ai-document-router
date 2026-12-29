@@ -108,6 +108,7 @@ class TestSameFile:
             "status": "moved",
             "path": "/Documents/Bank/2026-11 Statement.pdf",
             "discovered_at": "2026-08-21T09:05:00+00:00",
+            "gone": False,
         }
 
     def test_is_null_for_an_ordinary_document(self, client: TestClient) -> None:
