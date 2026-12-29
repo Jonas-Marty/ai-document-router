@@ -1068,6 +1068,9 @@ moved outside the app. The new path is recorded, never written: nothing on WebDA
 - A file found outside the permitted folders, a filed one put back in the watch folder (it is
   taken in as a new scan), or one at a path recorded for another document is not followed;
   acting on it answers 409 and says so.
+- When the id leads nowhere and another file is at the path, it is taken for the document only
+  if its contents are the same (restored or uploaded again). Otherwise acting on it answers 409
+  and touches nothing.
 - A path that is free on the server but recorded for another document is given up when that
   document's file was renamed. When its file is gone, approve answers 409 `filename_collision`
   before moving anything, and trash adds its timestamp.

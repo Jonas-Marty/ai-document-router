@@ -24,7 +24,7 @@ from app.services.errors import FilenameCollision, NotFoundError, NotRevertible,
 from app.services.extraction import sha256
 from app.services.paths import is_within
 from app.services.times import utc_now
-from app.services.webdav import WebDavEntry, WebDavService, parent_of
+from app.services.webdav import WebDavEntry, WebDAVError, WebDavService, parent_of
 
 OWNER = "owner-1"
 ACTOR = Actor(user_id=None, label="test")
@@ -323,15 +323,49 @@ class TestInbox:
         assert "/Private/a.pdf" in cloud.files
         assert document.status is DocumentStatus.pending
 
-    def test_a_file_saved_again_under_the_same_name_is_still_the_document(
+    def test_the_same_file_uploaded_again_is_still_the_document(
         self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
     ) -> None:
         document = add(session, cloud, f"{WATCH}/a.pdf")
-        new_id = cloud.put(f"{WATCH}/a.pdf", b"rotated")
+        new_id = cloud.put(f"{WATCH}/a.pdf", f"{WATCH}/a.pdf".encode())
 
         filed = approve(session, cloud, app_settings, document, "Filed")
 
         assert filed.file_id == new_id
+
+    def test_another_file_in_place_of_a_deleted_one_is_not_touched(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/scan.pdf")
+        cloud.put(f"{WATCH}/scan.pdf", b"another scan")
+
+        with pytest.raises(WebDAVConflict, match="a different one"):
+            approve(session, cloud, app_settings, document, "Filed")
+        with pytest.raises(WebDAVConflict, match="a different one"):
+            router.trash(session, cloud, app_settings, document.id, actor=ACTOR)  # type: ignore[arg-type]
+
+        assert set(cloud.files) == {f"{WATCH}/scan.pdf"}
+        assert document.status is DocumentStatus.pending
+
+    def test_a_failed_search_does_not_let_another_file_through(
+        self,
+        session: Session,
+        cloud: FakeNextcloud,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        document = add(session, cloud, f"{WATCH}/scan.pdf")
+        cloud.put(f"{WATCH}/scan.pdf", b"another scan")
+
+        def fail(file_ids: list[str]) -> dict[str, str]:
+            raise WebDAVError("no search")
+
+        monkeypatch.setattr(cloud, "find_by_ids", fail)
+
+        with pytest.raises(WebDAVError):
+            approve(session, cloud, app_settings, document, "Filed")
+
+        assert set(cloud.files) == {f"{WATCH}/scan.pdf"}
 
 
 class TestFiled:
@@ -407,6 +441,18 @@ class TestFiled:
             router.revert(session, cloud, OWNER, entry.id, actor=ACTOR)  # type: ignore[arg-type]
 
         assert entry.revertible is False
+
+    def test_undo_leaves_another_file_with_the_same_name_alone(
+        self, session: Session, cloud: FakeNextcloud
+    ) -> None:
+        document = add(session, cloud, f"{ROOT}/Old.pdf", DocumentStatus.moved)
+        entry = entry_of(session, document)
+        cloud.put(f"{ROOT}/Old.pdf", b"something else")
+
+        with pytest.raises(WebDAVConflict, match="a different one"):
+            router.revert(session, cloud, OWNER, entry.id, actor=ACTOR)  # type: ignore[arg-type]
+
+        assert set(cloud.files) == {f"{ROOT}/Old.pdf"}
 
     def test_a_file_put_back_in_the_watch_folder_is_a_new_scan(
         self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings

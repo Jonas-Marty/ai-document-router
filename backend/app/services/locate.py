@@ -16,6 +16,7 @@ from app.services import audit
 from app.services import settings as settings_service
 from app.services.audit import Actor
 from app.services.errors import AppError, NotFoundError, WebDAVConflict
+from app.services.extraction import sha256
 from app.services.paths import is_within, normalize_path
 from app.services.webdav import WebDAVError, WebDavService, parent_of
 
@@ -35,8 +36,8 @@ def follow(session: Session, webdav: WebDavService, document: Document) -> None:
     """Make sure the document's path leads to its own file before anything acts on it.
 
     Silent when the file cannot be found: the caller's own request then fails with the
-    message it always had. Raises only when the file was found somewhere the record cannot
-    follow, because going on with the old path could then act on a different file.
+    message it always had. Raises when going on with the old path could act on a different
+    file: this one was found somewhere the record cannot follow, or another took its place.
     """
     try:
         current = webdav.file_id(document.webdav_path)
@@ -56,11 +57,19 @@ def follow(session: Session, webdav: WebDavService, document: Document) -> None:
         found = webdav.find_by_ids([document.file_id]).get(document.file_id)
     except WebDAVError as exc:
         logger.warning("Couldn't look up file %s: %s", document.file_id, exc.message)
+        if current is not None:
+            raise
         return
     if found is not None and found != document.webdav_path:
         relocate(session, webdav, document, found)
     elif found is None and current is not None:
-        # Replaced in place: some programs save by writing a new file under the old name.
+        # Another file is at the path. Only the same contents prove it is this document,
+        # restored or uploaded again; scanners reuse names, so anything else may be another.
+        if sha256(b"".join(webdav.read_stream(document.webdav_path))) != document.content_hash:
+            raise WebDAVConflict(
+                f"The original file is gone and a different one is now at {document.webdav_path}. "
+                "Rename that one in Nextcloud to keep the two apart."
+            )
         _remember(session, document, current)
 
 
