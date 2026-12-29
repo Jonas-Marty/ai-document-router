@@ -248,6 +248,35 @@ class TestInbox:
         assert len(added) == 1
         assert document.webdav_path == f"{WATCH}/a.pdf"
 
+    def test_one_failed_lookup_only_delays_that_file(
+        self,
+        session: Session,
+        cloud: FakeNextcloud,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        waiting = add(session, cloud, f"{WATCH}/a.pdf", with_id=False)
+        cloud.put(f"{WATCH}/b.pdf", b"b")
+        second_id = cloud.put(f"{WATCH}/c.pdf", b"c")
+        lookup = cloud.file_id
+
+        def flaky(path: str) -> str | None:
+            if path != f"{WATCH}/c.pdf":
+                raise WebDAVError("timeout")
+            return lookup(path)
+
+        monkeypatch.setattr(cloud, "file_id", flaky)
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        recorded = {d.webdav_path: d.file_id for d in session.exec(select(Document)).all()}
+        assert recorded == {f"{WATCH}/a.pdf": None, f"{WATCH}/c.pdf": second_id}
+
+        monkeypatch.setattr(cloud, "file_id", lookup)
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert waiting.file_id is not None
+        assert len(session.exec(select(Document)).all()) == 3
+
     def test_works_on_a_server_without_ids(
         self, session: Session, app_settings: AppSettings
     ) -> None:

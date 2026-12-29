@@ -247,12 +247,21 @@ def ingest(
                 _reopen(session, known)
             elif known.file_id is None and known.status in QUEUED_STATUSES and reports_ids:
                 # Found before ids were kept.
-                known.file_id = _file_id(service, entry.path)
+                try:
+                    known.file_id = service.file_id(entry.path)
+                except AppError as exc:
+                    logger.debug("No file id for %s this time: %s", entry.path, exc.message)
+                    continue
                 reports_ids = known.file_id is not None
                 session.add(known)
                 session.commit()
             continue
-        file_id = _file_id(service, entry.path) if reports_ids else None
+        try:
+            file_id = service.file_id(entry.path) if reports_ids else None
+        except AppError as exc:
+            # Without knowing, a renamed scan could be taken for a new one. Next tick will do.
+            logger.warning("Could not identify %s: %s", entry.path, exc.message)
+            continue
         if file_id is not None and _follow_queued(
             session, service, app_settings.user_id, file_id, entry.path
         ):
@@ -262,14 +271,6 @@ def ingest(
             document, document_text = recorded
             extracted[document.id] = document_text
     return extracted
-
-
-def _file_id(service: WebDavService, path: str) -> str | None:
-    try:
-        return service.file_id(path)
-    except AppError as exc:
-        logger.debug("No file id for %s: %s", path, exc.message)
-        return None
 
 
 def _follow_queued(
