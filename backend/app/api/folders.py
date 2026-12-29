@@ -73,5 +73,10 @@ def read_file(
     return StreamingResponse(
         chunks,
         media_type=media_type,
-        headers={"Content-Disposition": f"inline; filename*=UTF-8''{filename}"},
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{filename}",
+            # HTML in a file named .png must not run here. nginx says so too, but this has to
+            # hold without it.
+            "X-Content-Type-Options": "nosniff",
+        },
     )

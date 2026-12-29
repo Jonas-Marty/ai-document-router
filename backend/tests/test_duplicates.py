@@ -284,6 +284,7 @@ class TestOpenFile:
         assert response.content == b"%PDF"
         assert response.headers["content-type"] == "application/pdf"
         assert response.headers["content-disposition"].startswith("inline")
+        assert response.headers["x-content-type-options"] == "nosniff"
 
     @pytest.mark.parametrize(
         ("path", "status"),
