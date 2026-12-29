@@ -43,6 +43,9 @@ export const queryKeys = {
   cashflowAccounts: ["cashflow", "accounts"] as const,
   cashflowCandidates: (documentId: string, params: CashflowCandidatesQuery) =>
     ["cashflow", "candidates", documentId, params] as const,
+  // With the analysis time: a fresh reading may find other numbers.
+  statementAccounts: (documentId: string, analysedAt: string | null) =>
+    ["cashflow", "statement", documentId, analysedAt] as const,
   cashflowSearch: (params: CashflowSearchQuery) => ["cashflow", "search", params] as const,
   aiEndpoints: ["ai", "endpoints"] as const,
   endpointStatuses: ["ai", "endpoints", "status"] as const,

@@ -894,7 +894,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime |
 | GET | `/documents/{id}/similar` | — | `SimilarDocument[]` — other documents that read the same (6.2c) |
 | GET | `/documents/{id}/similar-names?folder_path=..&name=..&sender=..` | — | `SimilarDocument[]` with `id` null — files in that folder with a similar name (6.2c) |
-| POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4); optional `cashflow_transaction_id` (+ `cashflow_description`) links the filed document to that Cash-Flow transaction (6.4d) | `{ document, history_entry, cashflow_link }` — `cashflow_link` is null unless linking was asked; a failed link is `{ status: "failed", message }`, never a failed approve |
+| POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4); optional `cashflow_transaction_id` (+ `cashflow_description`) links the filed document to that Cash-Flow transaction (6.4d); optional `statement_import: { account_id, numbers }` imports it as a statement (6.4e) | `{ document, history_entry, cashflow_link, statement_import }` — the last two are null unless asked for; a failure in either is `{ status: "failed", message }`, never a failed approve |
 | POST | `/documents/{id}/skip` | — | `{ document }` |
 | POST | `/documents/{id}/trash` | — | `{ document, history_entry }` |
 | POST | `/documents/retry-failed` | — | `{ retried: number }` — every failed proposal of an open document goes back to `pending` |
@@ -965,6 +965,8 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/cashflow/transactions?from=&to=&q=&amount=` | — | `{ transactions }` — search for the review's Search sheet |
 | GET | `/documents/{id}/cashflow/candidates?amount=&currency=&document_date=&due_date=&sender=` | — | `{ connected, window_from, window_to, candidates: [{ transaction, match, days_from_document, linked_before }], preselected_id }` (6.4d) |
 | POST | `/documents/{id}/cashflow/link` | `{ transaction_id, description? }` | `{ status: "linked", transaction_id }` — Retry after a failed link; only a filed document |
+| GET | `/documents/{id}/cashflow/statement` | — | `{ accounts: [{ id, name, currency_code }], numbers, account_id }` — `account_id` only when exactly one account fits (6.4e) |
+| POST | `/documents/{id}/cashflow/statement` | `{ account_id, numbers }` | `{ status: "started", account_id, import_id }` — Retry after an import that did not start; only a filed document |
 
 **Errors:** non-2xx returns `{ "error": { "code": string, "message": string } }`. `message`
 is written for a human and is displayed verbatim in the UI. Codes used:
@@ -1453,6 +1455,30 @@ the review suggests the transaction a document belongs to and approve links the 
   Each link is remembered (`cashflow_link`) with the sender and the transaction's description.
 - Cash-Flow needs `GET /api/public/transactions` and an attachments endpoint that accepts
   `external_id` idempotently (cash-flow-jm issue #8).
+
+### 6.4e Importing statements (`services/cashflow.py`)
+
+A bank or card statement can be imported into Cash-Flow's statements page with Approve, where
+the owner checks that every line is booked. Cash-Flow fetches the filed file from Nextcloud
+with its own login and reads the lines; this app only recognises the statement and starts it.
+
+- **Recognising.** The filing call also returns `statement_kind` (`bank`, `card` or null) and
+  `statement_numbers`: the holder's own IBAN, account and card numbers from the header or the
+  card headings, never from a booking's line. Lenient like the amount: what does not read is
+  dropped. A complete card number is stored as its first six and last four digits.
+- **Choosing the account** happens when the review opens. The numbers go to Cash-Flow's
+  `POST /api/public/account-matches`, which knows the numbers of each account. The account is
+  prefilled only when exactly one fits; several or none leave it empty.
+- **Reviewing.** The switch is on for a recognised statement and can be set by hand on any
+  document. With it on and no account, Approve waits. The numbers are listed and can be removed;
+  what is left is remembered for the chosen account in Cash-Flow.
+- **Importing** runs after the move has committed, through
+  `POST /api/public/statement-imports` with the path, the file id and the numbers. It answers
+  before the statement is read; reading it, and any error in that, shows in Cash-Flow. A failure
+  to start is reported in the approve response and offered for retry; it never undoes the
+  filing. One file gives one import, so a retry cannot double it.
+- Cash-Flow needs both endpoints (cash-flow-jm PR #44) and its own Nextcloud connection to the
+  same files.
 
 ### 6.4c Former watch folders (`services/inbox.py`)
 

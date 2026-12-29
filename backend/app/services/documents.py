@@ -22,6 +22,7 @@ from app.schemas import (
     NameFieldsBody,
     PaymentRead,
     SameFileRead,
+    StatementRead,
 )
 from app.services import ai, audit, configurations, naming, progress, searchable
 from app.services.audit import Actor
@@ -84,6 +85,7 @@ def read_proposal(session: Session, document_id: str) -> AIProposalRead | None:
             if proposal.amount is not None or proposal.due_date is not None
             else None
         ),
+        statement=_statement_read(proposal),
         target_folder_path=proposal.target_folder_path,
         document_date=proposal.document_date,
         confidence_score=proposal.confidence_score,
@@ -95,6 +97,12 @@ def read_proposal(session: Session, document_id: str) -> AIProposalRead | None:
         prompt_text=proposal.prompt_text,
         system_prompt=proposal.system_prompt or ai.SYSTEM_PROMPT,
     )
+
+
+def _statement_read(proposal: Proposal) -> StatementRead | None:
+    if proposal.statement_kind == "bank":
+        return StatementRead(kind="bank")
+    return StatementRead(kind="card") if proposal.statement_kind == "card" else None
 
 
 def last_filed(session: Session, document: Document) -> LastFiledRead | None:

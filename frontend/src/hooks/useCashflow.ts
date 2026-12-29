@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
+import { statementImportUrl } from "@/lib/cashflow";
 import { apiClient } from "@/services/api/client";
 import { ApiError } from "@/services/api/errors";
 import type {
@@ -9,6 +10,8 @@ import type {
   CashflowLinkResult,
   CashflowSearchQuery,
   CashflowSettingsWrite,
+  StatementImportRequest,
+  StatementImportResult,
 } from "@/services/api/types";
 import { queryKeys } from "./queryKeys";
 
@@ -79,6 +82,73 @@ export function useCashflowSearch(params: CashflowSearchQuery | null) {
     placeholderData: keepPreviousData,
     retry: false,
   });
+}
+
+/** The accounts a statement can be imported into, and the one its numbers lead to. */
+export function useStatementAccounts(
+  documentId: string,
+  analysedAt: string | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.statementAccounts(documentId, analysedAt),
+    queryFn: () => apiClient.getStatementAccounts(documentId),
+    enabled,
+    // An approval may just have taught Cash-Flow this account's number.
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** Says how starting an import went: a way to open it, or Retry. Lives on the review page
+ * for the same reason as useCashflowLinkRetry. */
+export function useStatementImportNotice() {
+  const baseUrl = useCashflowSettings().data?.base_url ?? "";
+  const start = useMutation({
+    mutationFn: (args: { documentId: string; body: StatementImportRequest }) =>
+      apiClient.importStatement(args.documentId, args.body),
+  });
+  const current = useRef({ baseUrl, start });
+  current.current = { baseUrl, start };
+
+  return useCallback(
+    (documentId: string, body: StatementImportRequest, result: StatementImportResult) => {
+      const toastId = `statement-import-${documentId}`;
+      const started = (importId: string) =>
+        toast.success("Cash-Flow is reading the statement.", {
+          id: toastId,
+          duration: 10_000,
+          action: {
+            label: "Open",
+            onClick: () =>
+              window.open(
+                statementImportUrl(current.current.baseUrl, importId),
+                "_blank",
+                "noopener",
+              ),
+          },
+        });
+      const failed = (message: string) =>
+        toast.error(message, {
+          id: toastId,
+          duration: Number.POSITIVE_INFINITY,
+          action: { label: "Retry import", onClick: retry },
+        });
+      const retry = () => {
+        current.current.start
+          .mutateAsync({ documentId, body })
+          .then((again) => again.import_id && started(again.import_id))
+          .catch((error: unknown) => {
+            const reason = error instanceof ApiError ? error.message : "Couldn't start it.";
+            failed(`Couldn't import into Cash-Flow: ${reason}`);
+          });
+      };
+      if (result.status === "started" && result.import_id) started(result.import_id);
+      else
+        failed(`Filed, but couldn't import into Cash-Flow: ${result.message ?? "unknown error"}`);
+    },
+    [],
+  );
 }
 
 export function useLinkToCashflow() {

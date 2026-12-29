@@ -37,6 +37,11 @@ export function transactionTitle(transaction: CashflowTransaction): string {
   return transaction.description ?? "No description";
 }
 
+/** Cash-Flow's statements page, opened on one import. */
+export function statementImportUrl(baseUrl: string, importId: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/statements?import=${encodeURIComponent(importId)}`;
+}
+
 /** Cash-Flow's own page for a transaction, where its documents are listed. For a split it
  * opens the whole split, through the part a document gets attached to. */
 export function transactionUrl(baseUrl: string, transactionId: string): string {

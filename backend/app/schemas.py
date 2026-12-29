@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_serializer
 
@@ -40,11 +40,19 @@ class PaymentRead(BaseModel):
     due_date: date | None = None
 
 
+class StatementRead(BaseModel):
+    """Set when the document is a bank or card statement (SPEC 6.4e). Its numbers are not
+    here: the import panel asks for them cleaned up, with the accounts they lead to."""
+
+    kind: Literal["bank", "card"]
+
+
 class AIProposalRead(BaseModel):
     suggested_name: str
     # None for a proposal from before fields existed; its name is a whole, free name.
     fields: NameFieldsBody | None = None
     payment: PaymentRead | None = None
+    statement: StatementRead | None = None
     target_folder_path: str
     document_date: date | None
     confidence_score: float
@@ -543,6 +551,15 @@ class ConfigurationPreviewRead(BaseModel):
     note: str
 
 
+class StatementImportRequest(BaseModel):
+    """The Cash-Flow account a statement belongs to, and the numbers to remember for it."""
+
+    account_id: str = Field(min_length=1, max_length=100)
+    numbers: list[Annotated[str, Field(max_length=100)]] = Field(
+        default_factory=list, max_length=20
+    )
+
+
 class ApproveRequest(BaseModel):
     """SPEC 5 deliberately omits the original suggestion: the backend already has the
     proposal and computes `was_overridden` itself, so the client cannot misreport it."""
@@ -559,6 +576,8 @@ class ApproveRequest(BaseModel):
     cashflow_transaction_id: str | None = Field(default=None, min_length=1, max_length=100)
     # That transaction's description as the panel showed it; only ranks the next suggestion.
     cashflow_description: str | None = Field(default=None, max_length=500)
+    # Import the filed document into Cash-Flow as a statement of this account (SPEC 6.4e).
+    statement_import: StatementImportRequest | None = None
 
 
 class ArchiveKnowledgeRead(BaseModel):
@@ -633,10 +652,31 @@ class CashflowLinkRead(BaseModel):
     message: str | None = None
 
 
+class StatementImportRead(BaseModel):
+    """How starting the import went. Cash-Flow reads the statement afterwards, on its own;
+    a failure to start never undoes the filing."""
+
+    status: Literal["started", "failed"]
+    account_id: str
+    import_id: str | None = None
+    message: str | None = None
+
+
+class StatementAccountsResponse(BaseModel):
+    """What the import panel needs: the accounts to pick from, the document's own numbers as
+    Cash-Flow would store them, and the one account they lead to."""
+
+    accounts: list["CashflowAccountRead"]
+    numbers: list[str]
+    # None when no account fits, or several do: never a guess.
+    account_id: str | None = None
+
+
 class RoutedResponse(BaseModel):
     document: DocumentRead
     history_entry: HistoryEntryRead
     cashflow_link: CashflowLinkRead | None = None
+    statement_import: StatementImportRead | None = None
 
 
 class CashflowSettingsRead(BaseModel):

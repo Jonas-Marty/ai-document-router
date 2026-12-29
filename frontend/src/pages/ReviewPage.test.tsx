@@ -11,6 +11,8 @@ import type {
   InboxCard,
   InboxPage,
   Settings,
+  StatementAccounts,
+  StatementImportResult,
 } from "@/services/api/types";
 import ReviewPage from "./ReviewPage";
 
@@ -32,6 +34,9 @@ vi.mock("@/services/api/client", () => ({
     getSimilarDocuments: vi.fn(() => Promise.resolve([])),
     getSimilarNames: vi.fn(() => Promise.resolve([])),
     createFolderPath: vi.fn(),
+    getCashflowSettings: vi.fn(),
+    getStatementAccounts: vi.fn(),
+    importStatement: vi.fn(),
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
@@ -647,5 +652,167 @@ describe("ReviewPage", () => {
     });
 
     expect(await screen.findAllByText("Waiting for Tower to read")).not.toHaveLength(0);
+  });
+});
+
+describe("importing a statement into Cash-Flow", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  const STATEMENT = doc("9", "2026.10.31 ZKB Kontoauszug", {});
+  if (STATEMENT.proposal) STATEMENT.proposal.statement = { kind: "bank" };
+  const ACCOUNTS: StatementAccounts = {
+    accounts: [
+      { id: "acc-1", name: "ZKB Privatkonto", currency_code: "CHF" },
+      { id: "acc-2", name: "Viseca", currency_code: "CHF" },
+    ],
+    numbers: ["CH93 0076 2011 6238 5295 7", "1234 56XX XXXX 1234"],
+    account_id: "acc-1",
+  };
+
+  function renderConnected(document: Document, answer: StatementAccounts | ApiError = ACCOUNTS) {
+    vi.mocked(apiClient.getCashflowSettings).mockResolvedValue({
+      base_url: "https://cash.example.com",
+      token_set: true,
+      days_before: 3,
+      days_after: 45,
+      preselect: true,
+      close_amounts: true,
+      account_ids: [],
+    });
+    if (answer instanceof ApiError) {
+      vi.mocked(apiClient.getStatementAccounts).mockRejectedValue(answer);
+    } else {
+      vi.mocked(apiClient.getStatementAccounts).mockResolvedValue(answer);
+    }
+    renderReview([document, SAC]);
+  }
+
+  const importSwitch = () =>
+    screen.findByRole("checkbox", { name: "Import statement into Cash-Flow" });
+
+  function approvedWith(result: StatementImportResult) {
+    vi.mocked(apiClient.approveDocument).mockResolvedValue({
+      ...routed(STATEMENT),
+      statement_import: result,
+    });
+  }
+
+  it("is on for a statement, with the account that fits, and leaves out a removed number", async () => {
+    renderConnected(STATEMENT);
+    approvedWith({ status: "started", account_id: "acc-1", import_id: "imp-1", message: null });
+    const user = userEvent.setup();
+    expect(await importSwitch()).toBeChecked();
+    expect(await screen.findByRole("combobox", { name: "Account" })).toHaveTextContent(
+      "ZKB Privatkonto · CHF",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Don't remember 1234 56XX XXXX 1234" }));
+    await user.click(screen.getByRole("button", { name: "Approve, move & import" }));
+
+    await waitFor(() => expect(location()).toHaveTextContent("/review/2"));
+    expect(apiClient.approveDocument).toHaveBeenCalledWith(
+      "9",
+      expect.objectContaining({
+        statement_import: { account_id: "acc-1", numbers: ["CH93 0076 2011 6238 5295 7"] },
+      }),
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      "Cash-Flow is reading the statement.",
+      expect.anything(),
+    );
+  });
+
+  it("holds Approve back until an account is chosen or the import is off", async () => {
+    renderConnected(STATEMENT, { ...ACCOUNTS, account_id: null });
+    vi.mocked(apiClient.approveDocument).mockResolvedValue(routed(STATEMENT));
+    const user = userEvent.setup();
+    expect(
+      await screen.findByText("Choose a Cash-Flow account, or turn the import off."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDisabled();
+
+    await user.click(await importSwitch());
+    await waitFor(() => expect(screen.getByRole("button", { name: /approve/i })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Approve & move" }));
+
+    await waitFor(() => expect(apiClient.approveDocument).toHaveBeenCalled());
+    expect(vi.mocked(apiClient.approveDocument).mock.calls[0]?.[1]).not.toHaveProperty(
+      "statement_import",
+    );
+  });
+
+  it("uses an account picked by hand", async () => {
+    renderConnected(STATEMENT, { ...ACCOUNTS, account_id: null });
+    approvedWith({ status: "started", account_id: "acc-2", import_id: "imp-1", message: null });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("combobox", { name: "Account" }));
+    await user.click(await screen.findByRole("option", { name: "Viseca · CHF" }));
+    await user.click(screen.getByRole("button", { name: "Approve, move & import" }));
+
+    await waitFor(() =>
+      expect(apiClient.approveDocument).toHaveBeenCalledWith(
+        "9",
+        expect.objectContaining({
+          statement_import: { account_id: "acc-2", numbers: ACCOUNTS.numbers },
+        }),
+      ),
+    );
+  });
+
+  it("says why Cash-Flow can't, and still files with the import off", async () => {
+    renderConnected(STATEMENT, new ApiError("cashflow_error", "Update Cash-Flow.", 502));
+    const user = userEvent.setup();
+    expect(await screen.findByText("Update Cash-Flow.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDisabled();
+    await user.click(await importSwitch());
+    await waitFor(() => expect(screen.getByRole("button", { name: /approve/i })).toBeEnabled());
+  });
+
+  it("is off for any other document, and asks Cash-Flow nothing", async () => {
+    renderConnected(SWISSCOM);
+    expect(await importSwitch()).not.toBeChecked();
+    await waitFor(() => expect(screen.getByRole("button", { name: /approve/i })).toBeEnabled());
+    expect(apiClient.getStatementAccounts).not.toHaveBeenCalled();
+  });
+
+  it("never holds a statement back when Cash-Flow isn't connected", async () => {
+    vi.mocked(apiClient.getCashflowSettings).mockRejectedValue(new ApiError("x", "down", 500));
+    renderReview([STATEMENT]);
+    await screen.findByDisplayValue("2026.10.31 ZKB Kontoauszug");
+    await waitFor(() => expect(screen.getByRole("button", { name: /approve/i })).toBeEnabled());
+  });
+
+  it("offers a retry when the document was filed but the import did not start", async () => {
+    renderConnected(STATEMENT);
+    approvedWith({ status: "failed", account_id: "acc-1", import_id: null, message: "Down." });
+    vi.mocked(apiClient.importStatement).mockResolvedValue({
+      status: "started",
+      account_id: "acc-1",
+      import_id: "imp-1",
+      message: null,
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Approve, move & import" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Filed, but couldn't import into Cash-Flow: Down.",
+        expect.anything(),
+      ),
+    );
+    await waitFor(() => expect(location()).toHaveTextContent("/review/2"));
+    const options = vi.mocked(toast.error).mock.calls[0]?.[1] as unknown as {
+      action: { onClick: () => void };
+    };
+    options.action.onClick();
+    await waitFor(() =>
+      expect(apiClient.importStatement).toHaveBeenCalledWith("9", {
+        account_id: "acc-1",
+        numbers: ACCOUNTS.numbers,
+      }),
+    );
   });
 });
