@@ -93,7 +93,7 @@ _KINDS = {
 }
 # Words from the start in which that heading is looked for: past a letterhead and an address,
 # but short of the small print, where "reminder" or "offer" says nothing about the document.
-HEADING_WORDS = 40
+HEADING_WORDS = 80
 _KIND_OF = {word: kind for kind, words in _KINDS.items() for word in words}
 
 _NAME_DATE = re.compile(r"^((?:19|20)\d{2})[-._ ]?(\d{2})[-._ ]?(\d{2})(?!\d)")
