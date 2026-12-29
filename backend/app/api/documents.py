@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import Response, StreamingResponse
 
 from app.deps import AppSettingsDep, CurrentUserDep, SessionDep, WebDavDep
@@ -13,10 +13,11 @@ from app.schemas import (
     RegenerateRequest,
     RetriedResponse,
     RoutedResponse,
+    SimilarDocumentRead,
 )
 from app.services import cashflow as cashflow_service
 from app.services import documents as documents_service
-from app.services import locate
+from app.services import duplicates, locate
 from app.services import router as router_service
 from app.services.audit import Actor
 
@@ -55,7 +56,8 @@ def read_document_content(
     a truncated body instead of a 404.
     """
     document = documents_service.get_document(session, user.id, document_id)
-    filename = quote(document.original_filename)
+    # The name it has now: a filed document opened from a re-scan note shows as filed.
+    filename = quote(document.webdav_path.rsplit("/", 1)[-1])
     headers = {"Content-Disposition": f"inline; filename*=UTF-8''{filename}"}
 
     copy = documents_service.searchable_copy(document)
@@ -64,6 +66,31 @@ def read_document_content(
 
     chunks = locate.read(session, webdav, document)
     return StreamingResponse(chunks, media_type=document.mime_type, headers=headers)
+
+
+@router.get("/documents/{document_id}/similar")
+def read_similar(
+    document_id: str, session: SessionDep, user: CurrentUserDep
+) -> list[SimilarDocumentRead]:
+    document = documents_service.get_document(session, user.id, document_id)
+    return duplicates.find_by_text(session, document)
+
+
+@router.get("/documents/{document_id}/similar-names")
+def read_similar_names(
+    document_id: str,
+    session: SessionDep,
+    user: CurrentUserDep,
+    webdav: WebDavDep,
+    app_settings: AppSettingsDep,
+    folder_path: str = Query(...),
+    name: str = Query(...),
+    sender: str = Query(...),
+) -> list[SimilarDocumentRead]:
+    document = documents_service.get_document(session, user.id, document_id)
+    return duplicates.find_by_name(
+        session, webdav, app_settings, document, folder_path, name, sender
+    )
 
 
 @router.post("/documents/{document_id}/regenerate")

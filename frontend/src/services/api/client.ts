@@ -60,6 +60,8 @@ import type {
   RoutedResponse,
   Settings,
   SettingsUpdate,
+  SimilarDocument,
+  SimilarNamesQuery,
   StartRunRequest,
   StepLimit,
   TestSet,
@@ -76,6 +78,9 @@ export interface ApiClient {
   /** Not a fetch: the content endpoint streams bytes, so this just builds the URL for a
    * viewer (react-pdf, <img>) to load directly. */
   getDocumentContentUrl(id: string): string;
+  getSimilarDocuments(id: string): Promise<SimilarDocument[]>;
+  getSimilarNames(id: string, params: SimilarNamesQuery): Promise<SimilarDocument[]>;
+  getFileUrl(path: string): string;
   approveDocument(id: string, body: ApproveRequest): Promise<RoutedResponse>;
   skipDocument(id: string): Promise<Document>;
   trashDocument(id: string): Promise<RoutedResponse>;
@@ -188,6 +193,21 @@ export class HttpApiClient implements ApiClient {
 
   getDocument(id: string): Promise<Document> {
     return this.request<Document>("GET", `/documents/${encodeURIComponent(id)}`);
+  }
+
+  getSimilarDocuments(id: string): Promise<SimilarDocument[]> {
+    return this.request<SimilarDocument[]>("GET", `/documents/${encodeURIComponent(id)}/similar`);
+  }
+
+  getSimilarNames(id: string, params: SimilarNamesQuery): Promise<SimilarDocument[]> {
+    return this.request<SimilarDocument[]>(
+      "GET",
+      `/documents/${encodeURIComponent(id)}/similar-names${query({ ...params })}`,
+    );
+  }
+
+  getFileUrl(path: string): string {
+    return `${API_BASE}/folders/file${query({ path })}`;
   }
 
   getDocumentContentUrl(id: string): string {

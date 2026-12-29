@@ -7,12 +7,15 @@ selectable. That is enforced here, not only in the picker.
 import logging
 import os
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import chain
 
 from app.models import AppSettings
 from app.schemas import FolderContext, FolderNode, SiblingFile
 from app.services import ai, naming
 from app.services.errors import AppError, NotFoundError, ValidationError, WebDAVConflict
+from app.services.extraction import extension_of
 from app.services.paths import assert_within_allowed_roots, is_within, normalize_path
 from app.services.times import from_storage
 from app.services.webdav import WebDavEntry, WebDavService, parent_of
@@ -24,6 +27,14 @@ MAX_SIBLINGS = 5
 MAX_ALL_SIBLINGS = 2000
 # The picker's file panel shows this many of a folder's newest files, then "+N more".
 MAX_RECENT_FILES = 20
+VIEWABLE_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
 
 
 def tree(
@@ -203,6 +214,31 @@ def context(
         total_file_count=len(files),
         filename_collision=collision,
     )
+
+
+def viewable_type(filename: str) -> str | None:
+    """The type to show a file as in a browser tab, or None for one not to be shown.
+
+    From the extension and this list only, never from the server: a file is served from the
+    app's own address, where an HTML or SVG one could run scripts as the signed-in person.
+    """
+    return VIEWABLE_TYPES.get(extension_of(filename))
+
+
+def open_file(
+    webdav: WebDavService, app_settings: AppSettings, path: str
+) -> tuple[str, Iterator[bytes]]:
+    """A file inside the allowed folders, as its type and its bytes, to look at.
+
+    The first chunk is read before returning, so a missing file raises here and not once a
+    response is already on its way.
+    """
+    target = _typed_folder(path, app_settings.allowed_root_folders)
+    media_type = viewable_type(target)
+    if media_type is None:
+        raise ValidationError("Only PDFs and images can be opened here.")
+    chunks = webdav.read_stream(target)
+    return media_type, chain([next(chunks, b"")], chunks)
 
 
 def _sort_key(entry: WebDavEntry) -> float:

@@ -2,6 +2,7 @@ import type {
   CashflowCandidatesQuery,
   CashflowSearchQuery,
   InboxQuery,
+  SimilarNamesQuery,
 } from "@/services/api/types";
 
 /** Central query-key factory. One source of truth so invalidation calls can't drift out of
@@ -9,6 +10,10 @@ import type {
 export const queryKeys = {
   health: ["health"] as const,
   document: (id: string) => ["document", id] as const,
+  similarDocuments: (id: string, readingAt: string | null) =>
+    ["document", id, "similar", readingAt] as const,
+  similarNames: (id: string, params: SimilarNamesQuery) =>
+    ["document", id, "similar-names", params] as const,
   // The text of the file the viewer shows, read in the browser, keyed by the loaded file's
   // own fingerprint: the searchable copy that replaces a scan is another file under the same id.
   pdfText: (id: string, fingerprint: string) => ["document", id, "pdf-text", fingerprint] as const,

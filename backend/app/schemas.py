@@ -193,6 +193,22 @@ class SameFileRead(BaseModel):
         return from_storage(value).isoformat()
 
 
+class SimilarDocumentRead(BaseModel):
+    """What the document in review may be a second scan of (SPEC 6.2c)."""
+
+    # None for a file in the target folder that never was a document here: only its name
+    # was compared.
+    id: str | None = None
+    path: str
+    status: DocumentStatus | None = None
+    discovered_at: datetime | None = None
+    filed_at: datetime | None = None
+
+    @field_serializer("discovered_at", "filed_at")
+    def _serialize_times(self, value: datetime | None) -> str | None:
+        return from_storage(value).isoformat() if value else None
+
+
 class DocumentReadingRead(BaseModel):
     label: str
     text: str

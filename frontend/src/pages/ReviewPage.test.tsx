@@ -29,6 +29,8 @@ vi.mock("@/services/api/client", () => ({
     regenerateDocument: vi.fn(),
     listConfigurations: vi.fn(),
     getFolderTree: vi.fn(),
+    getSimilarDocuments: vi.fn(() => Promise.resolve([])),
+    getSimilarNames: vi.fn(() => Promise.resolve([])),
     createFolderPath: vi.fn(),
   },
 }));

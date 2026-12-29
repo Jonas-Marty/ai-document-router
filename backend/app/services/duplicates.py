@@ -4,21 +4,51 @@ A second scan has other bytes and often a slightly different proposed name, so n
 hash nor the name finds it. Its text does: nearly the same words. Similar words alone are not
 enough, though -- next month's payslip differs from this one in a date and a number -- so a
 date or long number that each side has and the other lacks rules the match out.
+
+Files that were never documents here have no text to compare. For those in the target folder
+the name has to do, which is why that is offered as "might be", not "looks like".
 """
 
+import logging
 import re
 from collections import Counter
 from collections.abc import Set
 from dataclasses import dataclass
 from functools import lru_cache
 
-# Share of words two texts must have in common. Low on purpose: a poor scan loses many words,
-# and it is the dates and numbers that tell similar documents apart.
-MIN_WORDS_SHARED = 0.6
+from sqlmodel import Session, col, select
+
+from app.models import (
+    AppSettings,
+    Document,
+    DocumentStatus,
+    HistoryAction,
+    HistoryEntry,
+    Reading,
+)
+from app.schemas import SimilarDocumentRead
+from app.services.errors import AppError
+from app.services.folders import viewable_type
+from app.services.knowledge import normalise
+from app.services.paths import assert_within_allowed_roots, normalize_path
+from app.services.webdav import WebDavService
+
+logger = logging.getLogger(__name__)
+
+# Share of words two texts must have in common. Forms from one sender share most of theirs, so
+# it is high -- unless several dates agree too, which a different document's rarely do. Then a
+# poor scan, or a model that read the page in another way, may differ in more words.
+MIN_WORDS_SHARED = 0.8
+MIN_WORDS_SHARED_WITH_DATES = 0.6
+DATES_THAT_CONFIRM = 2
 # A text shorter than this says too little to call two documents the same.
 MIN_WORDS = 10
 # Digits a number needs to identify something: an amount, an invoice or an account.
 MIN_NUMBER_DIGITS = 5
+# In a name, a period or a short invoice number counts too; a single digit does not.
+MIN_NAME_DIGITS = 2
+# Shorter words ("AG", "der") are in too many names to mean anything.
+MIN_NAME_WORD = 4
 
 _WORD = re.compile(r"\w+")
 _NUMBER = re.compile(r"\d[\d.,'’:\-]*")
@@ -45,6 +75,9 @@ _NAMED_MONTH = re.compile(
     + "|".join(sorted(_MONTH_NUMBER, key=len, reverse=True))
     + r")\b\.?\s*((?:19|20)\d{2})(?!\d)"
 )
+
+_NAME_DATE = re.compile(r"^((?:19|20)\d{2})[-._ ]?(\d{2})[-._ ]?(\d{2})(?!\d)")
+_NAME_WORD = re.compile(r"[^\W\d_]+")
 
 
 @dataclass(frozen=True)
@@ -118,12 +151,142 @@ def same_text(a: Fingerprint, b: Fingerprint) -> bool:
     """Whether two readings are of the same document.
 
     Dates are compared exactly: the 25.01. and the 25.02. are one digit apart, and that is
-    all that tells two payslips from each other.
+    all that tells two payslips from each other. At least one date or long number has to agree:
+    without any, two copies of a leaflet and two letters from one template look alike.
     """
     if min(a.words.total(), b.words.total()) < MIN_WORDS:
         return False
+    dates_shared = len(a.dates & b.dates)
+    if not dates_shared and not a.numbers & b.numbers:
+        return False
+    confirmed = dates_shared >= DATES_THAT_CONFIRM
     return (
         not _conflict(a.dates, b.dates)
         and not _conflict(a.numbers, b.numbers, misreads=True)
-        and words_shared(a, b) >= MIN_WORDS_SHARED
+        and words_shared(a, b) >= (MIN_WORDS_SHARED_WITH_DATES if confirmed else MIN_WORDS_SHARED)
     )
+
+
+def _numbers_in_name(name: str) -> set[str]:
+    found = (_NOT_DIGIT.sub("", number) for number in _NUMBER.findall(name))
+    return {number for number in found if len(number) >= MIN_NAME_DIGITS}
+
+
+def same_name(name: str, sender: str, other: str) -> bool:
+    """Whether two filenames could be of one document: same date and sender, something else
+    in common, and no numbers that contradict each other. Neither name has its extension."""
+    date, other_date = _NAME_DATE.match(name), _NAME_DATE.match(other)
+    if date is None or other_date is None or date.groups() != other_date.groups():
+        return False
+    key = normalise(sender)
+    rest, other_rest = name[date.end() :], other[other_date.end() :]
+    if not key or key not in normalise(other_rest):
+        return False
+    numbers, other_numbers = _numbers_in_name(rest), _numbers_in_name(other_rest)
+    if _conflict(numbers, other_numbers):
+        return False
+    if numbers & other_numbers:
+        return True
+    words = [
+        word
+        for word in (normalise(found) for found in _NAME_WORD.findall(rest))
+        if len(word) >= MIN_NAME_WORD and word not in key
+    ]
+    # Contained rather than equal: German writes "Kreditkarte Abrechnung" as one word too.
+    return any(word in normalise(other_rest) for word in words)
+
+
+def find_by_text(session: Session, document: Document) -> list[SimilarDocumentRead]:
+    """The owner's other documents that read the same as this one, newest first.
+
+    The same bytes count whatever was read: a model reads one file differently each time, and
+    documents from before that was checked at ingest have no same_file_as. The document that
+    same_file_as does name is left out, since the review already shows it.
+    """
+    reading = session.get(Reading, document.reading_id) if document.reading_id else None
+    if reading is None:
+        return []
+    wanted = fingerprint(reading.text)
+    hashes = _hashes(document)
+    rows = session.exec(
+        select(Document, Reading.text)
+        .join(Reading, col(Reading.id) == col(Document.reading_id))
+        .where(
+            Document.user_id == document.user_id,
+            Document.id != document.id,
+            Document.id != (document.same_file_as_id or ""),
+        )
+        .order_by(col(Document.discovered_at).desc())
+    ).all()
+    return [
+        _describe(session, other)
+        for other, text in rows
+        if hashes & _hashes(other) or same_text(wanted, fingerprint(text))
+    ]
+
+
+def _hashes(document: Document) -> set[str]:
+    return {document.content_hash, document.original_hash or document.content_hash}
+
+
+def _describe(session: Session, document: Document) -> SimilarDocumentRead:
+    filed_at = None
+    if document.status is DocumentStatus.moved:
+        filed_at = session.exec(
+            select(HistoryEntry.processed_at)
+            .where(
+                HistoryEntry.document_id == document.id, HistoryEntry.action == HistoryAction.moved
+            )
+            .order_by(col(HistoryEntry.processed_at).desc())
+        ).first()
+    return SimilarDocumentRead(
+        id=document.id,
+        path=document.webdav_path,
+        status=document.status,
+        discovered_at=document.discovered_at,
+        filed_at=filed_at,
+    )
+
+
+def find_by_name(
+    session: Session,
+    webdav: WebDavService,
+    app_settings: AppSettings,
+    document: Document,
+    folder_path: str,
+    name: str,
+    sender: str,
+) -> list[SimilarDocumentRead]:
+    """Files in the target folder whose name could be this document's.
+
+    Leaves out files whose text is known, since comparing that says more than the name does.
+    Only ever a hint, and asked for while a path is typed: a folder that is not there, not
+    allowed or not reachable has no hint to give rather than an error to show.
+    """
+    try:
+        folder = assert_within_allowed_roots(folder_path, app_settings.allowed_root_folders)
+        entries = webdav.list_dir(folder)
+    except (AppError, ValueError) as exc:
+        logger.debug("No name check in the target folder: %s", exc)
+        return []
+    candidates = [
+        path
+        for entry in entries
+        if not entry.is_dir
+        and viewable_type(entry.name) is not None
+        and (path := normalize_path(entry.path)) != document.webdav_path
+        and (stem := entry.name.rpartition(".")[0]) != name
+        and same_name(name, sender, stem)
+    ]
+    if not candidates:
+        return []
+    compared = set(
+        session.exec(
+            select(Document.webdav_path).where(
+                Document.user_id == document.user_id,
+                col(Document.webdav_path).in_(candidates),
+                col(Document.reading_id).is_not(None),
+            )
+        )
+    )
+    return [SimilarDocumentRead(path=path) for path in candidates if path not in compared]
