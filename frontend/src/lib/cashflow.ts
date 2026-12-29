@@ -23,3 +23,9 @@ export function signedAmount(transaction: CashflowTransaction): string {
   if (transaction.type === "income") return `+${transaction.amount}`;
   return transaction.amount;
 }
+
+/** Cash-Flow's own page for a transaction, where its documents are listed. For a split it
+ * opens the whole split, through the part a document gets attached to. */
+export function transactionUrl(baseUrl: string, transactionId: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/edit/${encodeURIComponent(transactionId)}`;
+}

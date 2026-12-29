@@ -16,6 +16,7 @@ import { formValuesFor, type ReviewFormValues } from "./reviewFormSchema";
 vi.mock("@/services/api/client", () => ({
   apiClient: {
     getSettings: vi.fn(),
+    getCashflowSettings: vi.fn(),
     getCashflowCandidates: vi.fn(),
     searchCashflowTransactions: vi.fn(),
   },
@@ -93,6 +94,15 @@ function renderPanel(amount?: string) {
     auto_analyse: true,
     date_format: "dd.MM.yyyy",
   });
+  vi.mocked(apiClient.getCashflowSettings).mockResolvedValue({
+    base_url: "https://cash.example.com",
+    token_set: true,
+    days_before: 3,
+    days_after: 45,
+    preselect: true,
+    close_amounts: true,
+    account_ids: [],
+  });
   return render(
     <QueryClientProvider client={client}>
       <Harness amount={amount} />
@@ -140,6 +150,25 @@ describe("CashflowPanel", () => {
     expect(latest?.cashflowTransactionId).toBe("t2");
 
     await userEvent.click(screen.getByRole("radio", { name: "Don't link" }));
+    expect(latest?.cashflowTransactionId).toBe("");
+  });
+
+  it("opens a transaction in Cash-Flow without choosing it", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({
+        candidates: [candidate(), candidate({ id: "t2", description: "Coop Pronto" })],
+        preselected_id: null,
+      }),
+    );
+    renderPanel();
+
+    const link = await screen.findByRole("link", { name: "Open Coop Pronto in Cash-Flow" });
+    expect(link).toHaveAttribute("href", "https://cash.example.com/edit/t2");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+    await userEvent.click(link);
+    expect(screen.getByRole("radio", { name: "Don't link" })).toBeChecked();
     expect(latest?.cashflowTransactionId).toBe("");
   });
 

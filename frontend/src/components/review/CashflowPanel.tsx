@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { ExternalLink, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { DateInput } from "@/components/shared/DateInput";
@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCashflowCandidates } from "@/hooks/useCashflow";
+import { useCashflowCandidates, useCashflowSettings } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { isDistant, signedAmount, timing } from "@/lib/cashflow";
+import { isDistant, signedAmount, timing, transactionUrl } from "@/lib/cashflow";
 import { isIsoDate } from "@/lib/dateFormat";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
@@ -108,6 +108,7 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
   const format = useDateFormat();
   const params = useCandidatesQuery();
   const candidates = useCashflowCandidates(documentId, params);
+  const baseUrl = useCashflowSettings().data?.base_url;
   const chosen = watch("cashflowTransactionId");
   const sender = watch("sender").trim();
   // Until the person picks, the panel follows the backend's preselection; afterwards their
@@ -232,6 +233,7 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
               transaction={transaction}
               candidate={candidate}
               sender={sender}
+              url={baseUrl ? transactionUrl(baseUrl, transaction.id) : null}
               checked={chosen === transaction.id}
               onChoose={() => choose(transaction)}
             />
@@ -273,49 +275,67 @@ function TransactionOption({
   transaction,
   candidate,
   sender,
+  url,
   checked,
   onChoose,
 }: {
   transaction: CashflowTransaction;
   candidate: CashflowCandidate | null;
   sender: string;
+  url: string | null;
   checked: boolean;
   onChoose: () => void;
 }) {
   const format = useDateFormat();
   return (
-    <label
-      className={cn(
-        "flex cursor-pointer items-start gap-3 rounded-md px-2 py-2.5",
-        checked && "bg-muted",
-      )}
-    >
-      <input
-        type="radio"
-        name="cashflow-transaction"
-        className="mt-1 size-4 shrink-0 accent-foreground"
-        checked={checked}
-        onChange={onChoose}
-      />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex justify-between gap-2 text-sm">
-          <span className="min-w-0 font-medium break-words">
-            {transaction.description ?? "No description"}
+    <div className={cn("flex items-start gap-1 rounded-md pr-1", checked && "bg-muted")}>
+      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-2.5 pl-2">
+        <input
+          type="radio"
+          name="cashflow-transaction"
+          className="mt-1 size-4 shrink-0 accent-foreground"
+          checked={checked}
+          onChange={onChoose}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex justify-between gap-2 text-sm">
+            <span className="min-w-0 font-medium break-words">
+              {transaction.description ?? "No description"}
+            </span>
+            <span className="shrink-0 font-medium tabular-nums">{signedAmount(transaction)}</span>
           </span>
-          <span className="shrink-0 font-medium tabular-nums">{signedAmount(transaction)}</span>
+          <span className="text-sm text-muted-foreground">
+            {[
+              format.date(transaction.occurred_on),
+              transaction.account_name,
+              transaction.category_name,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+          <TransactionNotes candidate={candidate} transaction={transaction} sender={sender} />
         </span>
-        <span className="text-sm text-muted-foreground">
-          {[
-            format.date(transaction.occurred_on),
-            transaction.account_name,
-            transaction.category_name,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        <TransactionNotes candidate={candidate} transaction={transaction} sender={sender} />
-      </span>
-    </label>
+      </label>
+      {/* Beside the label, not in it: looking a transaction up must not also choose it. */}
+      {url && (
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className="mt-1 size-11 text-muted-foreground sm:size-9"
+        >
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open in Cash-Flow"
+            aria-label={`Open ${transaction.description ?? "transaction"} in Cash-Flow`}
+          >
+            <ExternalLink aria-hidden="true" />
+          </a>
+        </Button>
+      )}
+    </div>
   );
 }
 
