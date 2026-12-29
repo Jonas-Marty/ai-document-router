@@ -82,6 +82,8 @@ export function useRevertHistoryEntry() {
     mutationFn: (id: string) => apiClient.revertHistoryEntry(id),
     onSuccess: (response) => {
       queryClient.setQueryData(queryKeys.document(response.document.id), response.document);
+      // A reverted filing no longer counts as a past use of its sender, account and title.
+      queryClient.invalidateQueries({ queryKey: queryKeys.usedNameFields });
       return invalidate();
     },
   });

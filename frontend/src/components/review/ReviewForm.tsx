@@ -1,8 +1,9 @@
 import { Check, FolderOpen, Info, Lock, PenLine, RotateCcw } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { FolderPickerBody } from "@/components/folders/FolderPickerBody";
 import { DateInput } from "@/components/shared/DateInput";
+import { SuggestionInput } from "@/components/shared/SuggestionInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,10 +12,11 @@ import { useIsDesktop } from "@/hooks/useBreakpoint";
 import { useCashflowSettings } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useCreateFolderPath, type useFolderContext, useFolderTree } from "@/hooks/useFolders";
-import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
+import { useKnowledge, useKnownSenders, useUsedNameFields } from "@/hooks/useKnowledge";
 import { useSettings } from "@/hooks/useSettings";
 import type { HighlightField } from "@/lib/fieldMatch";
 import { matchFolderSuggestions, parentForSuggestions, tidyFolderPath } from "@/lib/folderPath";
+import { isSuggestedField, matchNameSuggestions, type SuggestedField } from "@/lib/nameSuggestions";
 import {
   FIELD_LABELS,
   NAME_FIELDS,
@@ -139,6 +141,37 @@ function MissingFolders({
   );
 }
 
+/** A name field that suggests the values used before, as the target folder does (SPEC 8.3). */
+const SuggestedNameInput = forwardRef<
+  HTMLInputElement,
+  Omit<React.ComponentProps<"input">, "id" | "value"> & { id: string; field: SuggestedField }
+>(function SuggestedNameInput({ field, ...inputProps }, ref) {
+  const { setValue, watch } = useFormContext<ReviewFormValues>();
+  const [open, setOpen] = useState(false);
+  const used = useUsedNameFields().data;
+  const [value, sender] = watch([field, "sender"]);
+  const suggestions = useMemo(
+    () => matchNameSuggestions(field, value, sender, used ?? []),
+    [field, value, sender, used],
+  );
+  return (
+    <SuggestionInput
+      {...inputProps}
+      ref={ref}
+      value={value}
+      suggestions={suggestions}
+      listLabel={`${FIELD_LABELS[field]}s used before`}
+      open={open}
+      onOpenChange={setOpen}
+      onAccept={(accepted) =>
+        setValue(field, accepted, { shouldValidate: true, shouldDirty: true })
+      }
+      listClassName="right-0"
+      autoComplete="off"
+    />
+  );
+});
+
 /** One of the name's fields (SPEC 7.1a), trimmed on blur like the name itself. */
 function NameFieldInput({
   field,
@@ -158,6 +191,18 @@ function NameFieldInput({
   const error = errors[field];
   const id = `review-${field}`;
   const optional = !REQUIRED_FIELDS.has(field);
+  const inputProps = {
+    id,
+    "aria-invalid": !!error,
+    ...registered,
+    onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+      registered.onBlur(e);
+      const trimmed = e.target.value.trim();
+      if (trimmed !== e.target.value) {
+        setValue(field, trimmed, { shouldValidate: true, shouldDirty: true });
+      }
+    },
+  };
 
   return (
     <div className="space-y-1.5">
@@ -166,18 +211,11 @@ function NameFieldInput({
         {FIELD_LABELS[field]}
         {optional && <span className="font-normal text-muted-foreground"> (optional)</span>}
       </Label>
-      <Input
-        id={id}
-        aria-invalid={!!error}
-        {...registered}
-        onBlur={(e) => {
-          registered.onBlur(e);
-          const trimmed = e.target.value.trim();
-          if (trimmed !== e.target.value) {
-            setValue(field, trimmed, { shouldValidate: true, shouldDirty: true });
-          }
-        }}
-      />
+      {isSuggestedField(field) ? (
+        <SuggestedNameInput {...inputProps} field={field} />
+      ) : (
+        <Input {...inputProps} />
+      )}
       {error ? (
         <p className="text-sm text-destructive">{error.message}</p>
       ) : (
@@ -495,7 +533,7 @@ export function ReviewForm({
                 spellCheck={false}
                 placeholder="/Documents/…"
                 aria-invalid={folderProblem !== null || errors.folderPath !== undefined}
-                className="min-h-11 font-mono"
+                className="min-h-11"
                 {...register("folderPath", {
                   // Pasted paths arrive with back slashes or a trailing slash; show the path
                   // as it will be filed once the person moves on.

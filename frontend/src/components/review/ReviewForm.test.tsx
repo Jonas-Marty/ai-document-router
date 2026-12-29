@@ -22,6 +22,7 @@ vi.mock("@/services/api/client", () => ({
     getSettings: vi.fn(),
     getKnowledge: vi.fn(),
     listKnownSenders: vi.fn(),
+    listUsedNameFields: vi.fn(),
     getFolderTree: vi.fn(),
   },
 }));
@@ -446,11 +447,15 @@ describe("ReviewForm", () => {
         name_template: ["sender", "title", "date"],
         filing_rules: null,
       });
-      render(<Harness document={fieldDocument} />);
+      const { container } = render(<Harness document={fieldDocument} />);
 
       const name = screen.getByLabelText("File name");
       await waitFor(() => expect(name).toHaveValue("Swisscom Rechnung 2026.05.18"));
-      const labels = screen.getAllByRole("textbox").map((input) => input.id);
+      const labels = [
+        ...container.querySelectorAll(
+          "#review-name, #review-document-date, fieldset input:not([type=checkbox])",
+        ),
+      ].map((input) => input.id);
       expect(labels).toEqual([
         "review-name",
         "review-document-date",
@@ -611,6 +616,70 @@ describe("ReviewForm", () => {
 
       await user.keyboard("{Tab}");
       expect(field).not.toHaveFocus();
+    });
+  });
+
+  describe("past values suggested in the name fields", () => {
+    async function openForm() {
+      vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+      vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+      vi.mocked(apiClient.getKnowledge).mockResolvedValue({
+        name_template: ["date", "sender", "account", "title", "period", "number"],
+        filing_rules: null,
+      });
+      vi.mocked(apiClient.listUsedNameFields).mockResolvedValue([
+        { sender: "Swisslos", account: null, title: "Gewinn", count: 5 },
+        { sender: "Swisscom", account: "1234 5678", title: "Rechnung", count: 3 },
+        { sender: "ZKB", account: "1299 0000", title: "Zins", count: 9 },
+      ]);
+      const user = userEvent.setup();
+      render(<Harness document={fieldDocument} />);
+      await waitFor(() => expect(apiClient.listUsedNameFields).toHaveBeenCalled());
+      return user;
+    }
+
+    it("suggests past senders, and Tab accepts without leaving the field", async () => {
+      const user = await openForm();
+      const field = screen.getByLabelText("Sender");
+      await user.clear(field);
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      await user.type(field, "swiss");
+
+      await screen.findByRole("listbox", { name: "Senders used before" });
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+        "Swisslos5 files",
+        "Swisscom3 files",
+      ]);
+      await user.keyboard("{ArrowDown}{Tab}");
+
+      expect(field).toHaveValue("Swisscom");
+      expect(field).toHaveFocus();
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("File name")).toHaveValue("2026.05.18 Swisscom Rechnung");
+      await user.keyboard("{Tab}");
+      expect(field).not.toHaveFocus();
+    });
+
+    it("puts the accounts used with this sender first", async () => {
+      const user = await openForm();
+      await user.type(screen.getByLabelText(/^Account/), "12");
+
+      await screen.findByRole("listbox", { name: "Accounts used before" });
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+        "1234 56783 files",
+        "1299 00009 files",
+      ]);
+    });
+
+    it("suggests past titles", async () => {
+      const user = await openForm();
+      const field = screen.getByLabelText("Title");
+      await user.clear(field);
+      await user.type(field, "zi");
+      await screen.findByRole("listbox", { name: "Titles used before" });
+      await user.keyboard("{Enter}");
+
+      expect(field).toHaveValue("Zins");
     });
   });
 

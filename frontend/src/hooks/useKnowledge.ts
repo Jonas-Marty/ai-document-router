@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
 import type { ArchiveKnowledge, KnownSenderWrite } from "@/services/api/types";
 import { queryKeys } from "./queryKeys";
@@ -28,12 +28,26 @@ export function useKnownSenders() {
   });
 }
 
+/** Senders, accounts and titles used before, suggested while one is typed. */
+export function useUsedNameFields() {
+  return useQuery({
+    queryKey: queryKeys.usedNameFields,
+    queryFn: () => apiClient.listUsedNameFields(),
+  });
+}
+
+/** What is remembered is also suggested, so both lists change together. */
+function invalidateSenders(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: queryKeys.knownSenders });
+  queryClient.invalidateQueries({ queryKey: queryKeys.usedNameFields });
+}
+
 export function useUpdateKnownSender() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: KnownSenderWrite }) =>
       apiClient.updateKnownSender(id, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.knownSenders }),
+    onSuccess: () => invalidateSenders(queryClient),
   });
 }
 
@@ -41,7 +55,7 @@ export function useDeleteKnownSender() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiClient.deleteKnownSender(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.knownSenders }),
+    onSuccess: () => invalidateSenders(queryClient),
   });
 }
 
@@ -49,6 +63,6 @@ export function useDeleteKnownAccount() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiClient.deleteKnownAccount(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.knownSenders }),
+    onSuccess: () => invalidateSenders(queryClient),
   });
 }

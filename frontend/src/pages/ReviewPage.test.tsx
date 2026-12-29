@@ -266,6 +266,17 @@ describe("ReviewPage", () => {
     );
   });
 
+  it("shares no id between the list's filters and the form, whose labels rely on them", async () => {
+    renderReview([SWISSCOM, SAC]);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue("2026.05.18 Swisscom Rechnung");
+    await user.click(screen.getByRole("button", { name: /ready/i }));
+    await screen.findByRole("list", { name: "Ready for review" });
+
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
+  });
+
   it("moves to the row below after an approve", async () => {
     renderReview([SWISSCOM, SAC, HELVETIA], { path: "/review/2" });
     vi.mocked(apiClient.approveDocument).mockResolvedValue(routed(SAC));

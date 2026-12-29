@@ -7,6 +7,7 @@ owner ticked "remember" on; this module never adds one on its own.
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
@@ -305,6 +306,48 @@ def remember(
             details={"learned": learned},
         )
     return learned
+
+
+@dataclass(frozen=True)
+class UsedNameFields:
+    """A sender, account and title used together, and how many filed documents have them."""
+
+    sender: str
+    account: str | None
+    title: str | None
+    count: int
+
+
+def list_used_fields(session: Session, user_id: str) -> list[UsedNameFields]:
+    """What the review form suggests while a name field is typed (SPEC 6.3c).
+
+    Every combination the owner approved and did not revert, most used first, then the
+    remembered senders and accounts, which may be spelled as no filed document is.
+    """
+    rows = session.exec(
+        select(HistoryEntry.name_fields)
+        .join(Document, col(Document.id) == HistoryEntry.document_id)
+        .where(
+            Document.user_id == user_id,
+            HistoryEntry.action == HistoryAction.moved,
+            col(HistoryEntry.revertible).is_(True),
+            col(HistoryEntry.name_fields).is_not(None),
+        )
+    ).all()
+    counts: Counter[tuple[str, str | None, str | None]] = Counter()
+    for fields in rows:
+        sender, account, title = (
+            value if isinstance(value := (fields or {}).get(key), str) and value else None
+            for key in ("sender", "account", "title")
+        )
+        if sender is not None:
+            counts[(sender, account, title)] += 1
+    used = [UsedNameFields(*key, count=count) for key, count in counts.most_common()]
+    for entry in list_senders(session, user_id):
+        name = entry.sender.short_name
+        used.append(UsedNameFields(name, None, None, count=0))
+        used += [UsedNameFields(name, account.value, None, count=0) for account in entry.accounts]
+    return used
 
 
 # --- what the filing call is given ------------------------------------------------------

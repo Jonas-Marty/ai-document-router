@@ -211,6 +211,32 @@ def filed_before(
     return history
 
 
+class TestUsedFields:
+    def test_counts_what_was_approved_and_adds_what_was_remembered(self, session: Session) -> None:
+        bill: dict[str, str | None] = {"sender": "Swisscom", "account": None, "title": "Rechnung"}
+        filed_before(session, "a", "one", bill)
+        filed_before(session, "b", "two", bill)
+        filed_before(session, "c", "three", {"sender": "ZKB", "account": "CH33", "title": "Zins"})
+        add_sender(session, "Rega", [], "123 456")
+
+        used = knowledge.list_used_fields(session, OWNER)
+
+        assert used == [
+            knowledge.UsedNameFields("Swisscom", None, "Rechnung", 2),
+            knowledge.UsedNameFields("ZKB", "CH33", "Zins", 1),
+            knowledge.UsedNameFields("Rega", None, None, 0),
+            knowledge.UsedNameFields("Rega", "123 456", None, 0),
+        ]
+
+    def test_leaves_out_what_was_reverted_and_what_is_someone_elses(self, session: Session) -> None:
+        fields: dict[str, str | None] = {"sender": "Swiscom", "title": "Rechnung"}
+        filed_before(session, "a", "one", fields, revertible=False)
+        filed_before(session, "b", "two", fields)
+
+        assert knowledge.list_used_fields(session, "someone-else") == []
+        assert [used.count for used in knowledge.list_used_fields(session, OWNER)] == [1]
+
+
 class TestForPrompt:
     def test_offers_the_senders_found_in_the_text_with_how_they_are_written(
         self, session: Session, app_settings: AppSettings
@@ -434,6 +460,17 @@ class TestApi:
         assert client.put(f"/api/v1/knowledge/senders/{theirs_id}", json=body).status_code == 404
         assert client.delete(f"/api/v1/knowledge/senders/{theirs_id}").status_code == 404
         assert client.get("/api/v1/knowledge/senders").json() == []
+
+    def test_lists_the_used_fields(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            session.add(
+                KnownSender(user_id=_owner(), short_name="ZKB", aliases=[], created_at=utc_now())
+            )
+            session.commit()
+
+        assert client.get("/api/v1/knowledge/used-fields").json() == [
+            {"sender": "ZKB", "account": None, "title": None, "count": 0}
+        ]
 
     def test_a_rename_cannot_take_another_senders_name(self, client: TestClient) -> None:
         with Session(db.engine) as session:

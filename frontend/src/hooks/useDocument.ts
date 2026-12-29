@@ -63,6 +63,7 @@ export function useApproveDocument() {
       queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
       // The approval may have taught a sender or an account (SPEC 6.3c).
       queryClient.invalidateQueries({ queryKey: queryKeys.knownSenders });
+      queryClient.invalidateQueries({ queryKey: queryKeys.usedNameFields });
     },
   });
 }
