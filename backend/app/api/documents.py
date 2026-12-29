@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from urllib.parse import quote
 
 from fastapi import APIRouter
@@ -17,6 +16,7 @@ from app.schemas import (
 )
 from app.services import cashflow as cashflow_service
 from app.services import documents as documents_service
+from app.services import locate
 from app.services import router as router_service
 from app.services.audit import Actor
 
@@ -50,9 +50,9 @@ def read_document_content(
 ) -> Response:
     """Stream the file's bytes, or its OCR'd copy when one is waiting to be filed.
 
-    The first chunk is resolved before the response starts. read_stream returns a lazy
-    generator, so without this a missing file would raise only after the 200 headers were
-    already on the wire -- the browser would see a truncated body instead of a 404.
+    locate.read resolves the first chunk before the response starts. Otherwise a missing file
+    would raise only after the 200 headers were already on the wire -- the browser would see
+    a truncated body instead of a 404.
     """
     document = documents_service.get_document(session, user.id, document_id)
     filename = quote(document.original_filename)
@@ -62,19 +62,8 @@ def read_document_content(
     if copy is not None:
         return Response(copy, media_type=document.mime_type, headers=headers)
 
-    chunks = webdav.read_stream(document.webdav_path)
-
-    try:
-        first = next(chunks)
-    except StopIteration:
-        first = b""
-
-    def body() -> Iterator[bytes]:
-        if first:
-            yield first
-        yield from chunks
-
-    return StreamingResponse(body(), media_type=document.mime_type, headers=headers)
+    chunks = locate.read(session, webdav, document)
+    return StreamingResponse(chunks, media_type=document.mime_type, headers=headers)
 
 
 @router.post("/documents/{document_id}/regenerate")

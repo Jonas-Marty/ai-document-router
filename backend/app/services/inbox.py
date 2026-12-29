@@ -38,6 +38,7 @@ from app.services import (
     connections,
     documents,
     knowledge,
+    locate,
     progress,
     router,
     searchable,
@@ -543,7 +544,7 @@ def thumbnail(
     if data is None:
         if webdav is None:
             raise NotFoundError("The Nextcloud isn't connected, so there is no preview.")
-        data = b"".join(webdav.read_stream(document.webdav_path))
+        data = b"".join(locate.read(session, webdav, document))
     image = _first_page(data, is_image)
     if image is None:
         raise NotFoundError("This file couldn't be rendered.")

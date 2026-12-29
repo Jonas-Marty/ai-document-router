@@ -14,7 +14,7 @@ import pytest
 from webdav4.client import Client
 
 from app.services.errors import NotFoundError, WebDAVConflict, WebDAVUnreachable
-from app.services.webdav import WebDavService
+from app.services.webdav import WebDAVError, WebDavService
 
 BASE_URL = "https://cloud.example.com/remote.php/dav/files/jonas"
 ROOTS = ["/Documents"]
@@ -309,3 +309,50 @@ class TestFileId:
 
         with pytest.raises(NotFoundError):
             build_service(handler).file_id("/Documents/gone.pdf")
+
+
+SEARCH_XML = """<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:response>
+    <d:href>/remote.php/dav/files/jonas/Documents/b%26%c3%bc%20x.pdf</d:href>
+    <d:propstat>
+      <d:prop><oc:fileid>42</oc:fileid></d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>
+"""
+
+
+class TestFindByIds:
+    """The reply above is what a Nextcloud 31 answered."""
+
+    def test_one_search_returns_where_each_file_is(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(207, text=SEARCH_XML)
+
+        found = build_service(handler).find_by_ids(["42", "43"])
+
+        assert found == {"42": "/Documents/b&ü x.pdf"}
+        assert len(seen) == 1
+        assert seen[0].method == "SEARCH"
+        assert str(seen[0].url) == f"{BASE_URL.split('/files/')[0]}/"
+        body = seen[0].content.decode()
+        assert "<d:href>/files/jonas</d:href>" in body
+        assert body.count("<d:literal>") == 2
+
+    def test_asks_nothing_without_a_usable_id(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError("no request expected")
+
+        assert build_service(handler).find_by_ids(["<x/>"]) == {}
+
+    def test_a_server_without_search_is_a_readable_error(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(501)
+
+        with pytest.raises(WebDAVError):
+            build_service(handler).find_by_ids(["42"])

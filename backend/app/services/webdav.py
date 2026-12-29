@@ -20,6 +20,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 import httpx
 from webdav4.client import (
@@ -74,6 +77,9 @@ _FILEID_PROPFIND = (
     '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
     "<d:prop><oc:fileid/></d:prop></d:propfind>"
 )
+
+
+_DAV_ROOT = "/remote.php/dav"
 
 
 @dataclass(frozen=True)
@@ -295,6 +301,65 @@ class WebDavService:
         element = response.tree.find(".//{http://owncloud.org/ns}fileid")
         text = (element.text or "").strip() if element is not None else ""
         return text or None
+
+    def find_by_ids(self, file_ids: Iterable[str]) -> dict[str, str]:
+        """Where files with these ids are now, by id. One that is gone is left out.
+
+        One Nextcloud SEARCH request for all of them. Paths can lie outside the permitted
+        roots, so a caller checks `permits` before using one. Empty for a server that is not
+        addressed by Nextcloud's /remote.php/dav/files/ URL.
+        """
+        base = str(self._client.base_url).rstrip("/")
+        prefix = unquote(urlsplit(base).path)
+        server, marker, scope = base.partition(f"{_DAV_ROOT}/files/")
+        wanted = [file_id for file_id in file_ids if file_id.isdecimal()]
+        if not marker or not wanted:
+            return {}
+
+        matches = "".join(
+            f"<d:eq><d:prop><oc:fileid/></d:prop><d:literal>{file_id}</d:literal></d:eq>"
+            for file_id in wanted
+        )
+        body = (
+            '<?xml version="1.0"?>'
+            '<d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch>'
+            "<d:select><d:prop><oc:fileid/></d:prop></d:select>"
+            f"<d:from><d:scope><d:href>/files/{escape(scope)}</d:href>"
+            "<d:depth>infinity</d:depth></d:scope></d:from>"
+            f"<d:where><d:or>{matches}</d:or></d:where>"
+            "</d:basicsearch></d:searchrequest>"
+        )
+        with _translate_errors("search", f"{len(wanted)} file ids"):
+            response = self._client.http.request(
+                "SEARCH",
+                f"{server}{_DAV_ROOT}/",
+                content=body,
+                headers={"Content-Type": "text/xml"},
+            )
+            if response.status_code != 207:
+                raise WebDAVError(
+                    f"The WebDAV server refused a search for files ({response.status_code})."
+                )
+            try:
+                tree = ElementTree.fromstring(response.content)
+            except ElementTree.ParseError as exc:
+                raise WebDAVError("The WebDAV server's search reply couldn't be read.") from exc
+
+        found: dict[str, str] = {}
+        for item in tree.iter("{DAV:}response"):
+            path = unquote(urlsplit(item.findtext("{DAV:}href") or "").path)
+            file_id = (item.findtext(".//{http://owncloud.org/ns}fileid") or "").strip()
+            if not file_id or not path.startswith(f"{prefix}/"):
+                continue
+            try:
+                found[file_id] = normalize_path(path[len(prefix) :])
+            except ValueError:
+                logger.warning("Skipping search result with unusable path: %r", path)
+        return found
+
+    def permits(self, path: str) -> bool:
+        """Whether a path is inside the permitted roots."""
+        return any(is_within(root, normalize_path(path)) for root in self._permitted_roots)
 
     # -- writes ---------------------------------------------------------------------
 

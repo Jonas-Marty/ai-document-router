@@ -127,6 +127,7 @@ ai-document-router/
 | `content_hash` | str | sha256 of bytes; dedupe guard for the poller |
 | `original_hash` | str \| null | sha256 of the bytes as the poller found them; unlike `content_hash` it is not replaced when a searchable copy is filed (6.4). Null on documents from before it was kept |
 | `same_file_as_id` | str \| null | an earlier document of the same user with the same bytes, found at ingest; not a foreign key |
+| `file_id` | str \| null | Nextcloud's `oc:fileid`, unchanged by a rename or move (6.2b); null until seen, or on a server without ids |
 | `scanned_at` | datetime | WebDAV last-modified |
 | `discovered_at` | datetime | when the poller first saw it |
 | `status` | enum | `pending` \| `skipped` \| `moved` \| `trashed` \| `failed` \| `dismissed` (out of the queue, file untouched — 6.4c) |
@@ -1049,6 +1050,34 @@ Only when `store_ocr_text` is on, and only for a PDF whose pages carry no text.
 5. Cached copies older than `OCR_CACHE_MAX_AGE_DAYS` (14) are pruned each tick — the backstop
    for a document that is never filed.
 
+### 6.2b Files renamed or moved in Nextcloud (`services/locate.py`)
+
+`webdav_path` is where a file was last seen; `file_id` finds it again when it was renamed or
+moved outside the app. The new path is recorded, never written: nothing on WebDAV changes.
+
+- **Waiting.** A new path in the watch folder whose file id belongs to an open document is that
+  document: its path and `original_filename` follow, the proposal is kept and nothing is
+  analysed again. Without a stored id, a file with the same bytes as an open document whose own
+  file is gone counts as the same scan.
+- **Filed or trashed.** Each poller pass looks up the next 50 by id in one WebDAV `SEARCH`,
+  and the document's path and its latest history entry's name and folder follow, so lists and
+  search show the current name. The approved name fields and the suggestion snapshot stay.
+- **On demand.** Approve, trash, revert and Cash-Flow linking check the id before acting, so
+  another file that took the old name is never the one moved. Opening a file or its thumbnail
+  looks for it when it is not at its path.
+- A file found outside the permitted folders, a filed one put back in the watch folder (it is
+  taken in as a new scan), or one at a path recorded for another document is not followed;
+  acting on it answers 409 and says so.
+- When the id leads nowhere and another file is at the path, it is taken for the document only
+  if its contents are the same (restored or uploaded again). Otherwise acting on it answers 409
+  and touches nothing.
+- A path that is free on the server but recorded for another document is given up when that
+  document's file was renamed. When its file is gone, approve answers 409 `filename_collision`
+  before moving anything, and trash adds its timestamp.
+
+Audit: `document.relocated`. A server that reports no ids behaves as before, apart from the
+same-bytes rule for waiting scans.
+
 ### 6.3 Proposal generation (`services/ai.py`)
 
 Filing is the second step of a configuration (6.3a); reading is the first.
@@ -1324,8 +1353,8 @@ trash, suffix with a timestamp rather than failing. Files are never deleted.
 **current** watch folder as `{original_filename}` (`source_folder_path` only when no watch folder
 is set), where it waits for a new decision; never over a file already there (409
 `not_revertible`, nothing changed). Set the document back to `status=pending`,
-`skip_count=0`, keep its existing proposal, and set `history_entry.revertible=false`. If the
-file is no longer where the history says it is, return 409 `not_revertible` and flip
+`skip_count=0`, keep its existing proposal, and set `history_entry.revertible=false`. A file
+renamed or moved since is found by its id first (6.2b). If it cannot be found, return 409 `not_revertible` and flip
 `revertible` to false so the UI stops offering it.
 
 ### 6.4b Inbox (`services/inbox.py`)

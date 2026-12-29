@@ -47,6 +47,10 @@ class FakeWebDav:
         self.body = body
         self.error = error
 
+    def file_id(self, path: str) -> str | None:
+        """Like a server that reports no ids; test_locate.py covers one that does."""
+        return None
+
     def read_stream(self, path: str, chunk_size: int = 65536) -> Iterator[bytes]:
         if self.error is not None:
             raise self.error
