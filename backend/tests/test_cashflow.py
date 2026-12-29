@@ -328,6 +328,36 @@ class TestCandidates:
             cashflow_service.candidates(session, app_settings, document.id, FACTS)
 
     @respx.mock
+    def test_a_split_carries_every_part_and_a_broken_list_carries_none(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        good = tx("t1", 79.9, occurred_on="2026-11-02") | {
+            "split_parts": [
+                {"id": "t1", "description": "Milk", "amount": 9.9, "category_name": "Food"},
+                {"id": "t2", "description": None, "amount": 70, "category_name": "Household"},
+            ]
+        }
+        broken = tx("t3", 79.9, occurred_on="2026-11-03") | {
+            "split_parts": [{"description": "Milk", "amount": 9.9}, {"description": "Soap"}]
+        }
+        respx.get(f"{CF}/api/public/transactions").respond(
+            json={"transactions": [good, broken, tx("t4", 79.9, occurred_on="2026-11-04")]}
+        )
+        document = make_document(session)
+        result = cashflow_service.candidates(session, app_settings, document.id, FACTS)
+        parts = {
+            c.transaction.id: [
+                (p.description, p.amount, p.category_name) for p in c.transaction.split_parts
+            ]
+            for c in result.candidates
+        }
+        assert parts == {
+            "t1": [("Milk", "9.90", "Food"), (None, "70.00", "Household")],
+            "t3": [],
+            "t4": [],
+        }
+
+    @respx.mock
     def test_a_single_exact_match_is_preselected(
         self, session: Session, app_settings: AppSettings
     ) -> None:

@@ -8,7 +8,7 @@ import { useIsDesktop } from "@/hooks/useBreakpoint";
 import { useCashflowSearch } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { signedAmount } from "@/lib/cashflow";
+import { signedAmount, transactionTitle } from "@/lib/cashflow";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
 import type { CashflowTransaction } from "@/services/api/types";
@@ -111,14 +111,18 @@ function SearchBody({ amount, windowFrom, windowTo, onPick }: CashflowSearchProp
                 >
                   <span className="flex justify-between gap-2 text-sm">
                     <span className="min-w-0 font-medium break-words">
-                      {transaction.description ?? "No description"}
+                      {transactionTitle(transaction)}
                     </span>
                     <span className="shrink-0 font-medium tabular-nums">
                       {signedAmount(transaction)}
                     </span>
                   </span>
                   <span className="text-sm text-muted-foreground">
-                    {[format.date(transaction.occurred_on), transaction.account_name]
+                    {[
+                      format.date(transaction.occurred_on),
+                      transaction.account_name,
+                      transaction.split_parts.length > 0 ? "Split" : null,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>

@@ -16,6 +16,7 @@ import { formValuesFor, type ReviewFormValues } from "./reviewFormSchema";
 vi.mock("@/services/api/client", () => ({
   apiClient: {
     getSettings: vi.fn(),
+    getCashflowSettings: vi.fn(),
     getCashflowCandidates: vi.fn(),
     searchCashflowTransactions: vi.fn(),
   },
@@ -35,6 +36,7 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
     category_name: "Telefon",
     currency_code: "CHF",
     attachment_count: 0,
+    split_parts: [],
     ...overrides,
   };
 }
@@ -93,6 +95,15 @@ function renderPanel(amount?: string) {
     auto_analyse: true,
     date_format: "dd.MM.yyyy",
   });
+  vi.mocked(apiClient.getCashflowSettings).mockResolvedValue({
+    base_url: "https://cash.example.com",
+    token_set: true,
+    days_before: 3,
+    days_after: 45,
+    preselect: true,
+    close_amounts: true,
+    account_ids: [],
+  });
   return render(
     <QueryClientProvider client={client}>
       <Harness amount={amount} />
@@ -140,6 +151,54 @@ describe("CashflowPanel", () => {
     expect(latest?.cashflowTransactionId).toBe("t2");
 
     await userEvent.click(screen.getByRole("radio", { name: "Don't link" }));
+    expect(latest?.cashflowTransactionId).toBe("");
+  });
+
+  const split = {
+    id: "s1",
+    description: "Milk",
+    split_parts: [
+      { description: "Milk", amount: "9.90", category_name: "Groceries" },
+      { description: null, amount: "70.00", category_name: "Household" },
+    ],
+  };
+
+  it("names every part of a split with its amount", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [candidate(split)], preselected_id: null }),
+    );
+    renderPanel();
+    expect(await screen.findByText("Milk (9.90), Household (70.00)")).toBeInTheDocument();
+    expect(screen.getByText("−79.90")).toBeInTheDocument();
+    expect(screen.getByText("12.11.2026 · ZKB Privatkonto · Split")).toBeInTheDocument();
+  });
+
+  it("names every part of a split in Search too", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [], preselected_id: null }),
+    );
+    vi.mocked(apiClient.searchCashflowTransactions).mockResolvedValue([transaction(split)]);
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: "Search Cash-Flow" }));
+    expect(await screen.findByText("Milk (9.90), Household (70.00)")).toBeInTheDocument();
+  });
+
+  it("opens a transaction in Cash-Flow without choosing it", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({
+        candidates: [candidate(), candidate({ id: "t2", description: "Coop Pronto" })],
+        preselected_id: null,
+      }),
+    );
+    renderPanel();
+
+    const link = await screen.findByRole("link", { name: "Open Coop Pronto in Cash-Flow" });
+    expect(link).toHaveAttribute("href", "https://cash.example.com/edit/t2");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+    await userEvent.click(link);
+    expect(screen.getByRole("radio", { name: "Don't link" })).toBeChecked();
     expect(latest?.cashflowTransactionId).toBe("");
   });
 

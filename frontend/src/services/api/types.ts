@@ -307,6 +307,13 @@ export interface CashflowTransaction {
   category_name: string | null;
   currency_code: string | null;
   attachment_count: number;
+  split_parts: CashflowSplitPart[]; // empty unless it is a split
+}
+
+export interface CashflowSplitPart {
+  description: string | null;
+  amount: string; // decimal string, positive
+  category_name: string | null;
 }
 
 export interface CashflowCandidate {

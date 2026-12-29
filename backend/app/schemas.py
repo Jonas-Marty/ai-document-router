@@ -660,6 +660,12 @@ class CashflowAccountsResponse(BaseModel):
     accounts: list[CashflowAccountRead]
 
 
+class CashflowSplitPartRead(BaseModel):
+    description: str | None
+    amount: str
+    category_name: str | None
+
+
 class CashflowTransactionRead(BaseModel):
     id: str
     occurred_on: date
@@ -671,6 +677,9 @@ class CashflowTransactionRead(BaseModel):
     category_name: str | None
     currency_code: str | None
     attachment_count: int
+    # Every part of a split transaction; empty for any other. The fields above name only the
+    # part a document gets attached to, while the amount is the whole split's.
+    split_parts: list[CashflowSplitPartRead] = Field(default_factory=list)
 
 
 class CashflowTransactionsResponse(BaseModel):
