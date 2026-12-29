@@ -32,8 +32,10 @@ from app.models import (
     Document,
     DocumentStatus,
     HistoryEntry,
+    Proposal,
 )
 from app.schemas import (
+    CashflowAccountRead,
     CashflowCandidateRead,
     CashflowCandidatesResponse,
     CashflowConnectionWrite,
@@ -42,8 +44,11 @@ from app.schemas import (
     CashflowSettingsWrite,
     CashflowSplitPartRead,
     CashflowTransactionRead,
+    StatementAccountsResponse,
+    StatementImportRead,
+    StatementImportRequest,
 )
-from app.services import audit, crypto, locate, urls
+from app.services import ai, audit, crypto, locate, urls
 from app.services.audit import Actor
 from app.services.documents import get_document
 from app.services.errors import AppError, ValidationError
@@ -92,6 +97,7 @@ class Account:
     id: str
     name: str
     currency_code: str | None
+    archived: bool = False
 
 
 @dataclass(frozen=True)
@@ -266,6 +272,7 @@ def list_accounts(connection: Connection, client: httpx.Client | None = None) ->
                     id=row["id"],
                     name=str(row.get("name") or ""),
                     currency_code=_optional_str(row.get("currency_code")),
+                    archived=row.get("archived") is True,
                 )
             )
     return accounts
@@ -736,6 +743,144 @@ def link_after_filing(
             message="Something went wrong while linking to Cash-Flow.",
         )
     return CashflowLinkRead(status="linked", transaction_id=transaction_id)
+
+
+# -- statements -------------------------------------------------------------------------
+
+
+def statement_accounts(
+    session: Session,
+    settings: AppSettings,
+    document_id: str,
+    *,
+    client: httpx.Client | None = None,
+) -> StatementAccountsResponse:
+    """The accounts a statement can be imported into, and the one its numbers lead to.
+
+    Which numbers mean the same account is Cash-Flow's to decide: the lists live on its
+    accounts, where they are also edited, so a second set of rules here could only disagree.
+    """
+    document = get_document(session, settings.user_id, document_id)
+    connection = require_connection(settings)
+    proposal = session.exec(select(Proposal).where(Proposal.document_id == document.id)).first()
+    printed = list(proposal.statement_numbers or []) if proposal is not None else []
+    # Asked without numbers too: a Cash-Flow too old to import says so now, not on approve.
+    body = _request(
+        connection,
+        "POST",
+        "/api/public/account-matches",
+        json={
+            "numbers": printed[: ai.STATEMENT_NUMBERS_MAX],
+            "currency": proposal.currency if proposal is not None else None,
+        },
+        client=client,
+        not_found=(
+            "This Cash-Flow can't import statements yet. Update it to a version with "
+            "POST /api/public/statement-imports."
+        ),
+    )
+    accounts = [a for a in list_accounts(connection, client=client) if not a.archived]
+    known = {account.id for account in accounts}
+    matches = [item for item in _str_list(body.get("account_ids")) if item in known]
+    return StatementAccountsResponse(
+        accounts=[
+            CashflowAccountRead(id=a.id, name=a.name, currency_code=a.currency_code)
+            for a in accounts
+        ],
+        numbers=_str_list(body.get("numbers")),
+        account_id=matches[0] if len(matches) == 1 else None,
+    )
+
+
+def _str_list(value: object) -> list[str]:
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def import_statement(
+    session: Session,
+    webdav: WebDavService,
+    settings: AppSettings,
+    document_id: str,
+    request: StatementImportRequest,
+    *,
+    actor: Actor,
+    client: httpx.Client | None = None,
+) -> StatementImportRead:
+    """Have Cash-Flow read a filed statement. It fetches the file from Nextcloud itself and
+    answers before it has read it, so this only starts the import.
+
+    Safe to repeat for the same reason as link_document: Cash-Flow keeps one import per
+    external id, and reads a failed one again.
+    """
+    document = get_document(session, settings.user_id, document_id)
+    if document.status is not DocumentStatus.moved:
+        raise ValidationError("Only a filed document can be imported into Cash-Flow.")
+    connection = require_connection(settings)
+    locate.follow(session, webdav, document)
+    path = document.webdav_path
+    file_id = webdav.file_id(path)
+    name = path.rsplit("/", 1)[-1]
+    body = _request(
+        connection,
+        "POST",
+        "/api/public/statement-imports",
+        json={
+            "account_id": request.account_id,
+            "path": path,
+            "file_id": file_id if file_id and file_id.isdecimal() else None,
+            "external_id": file_id or _path_key(path),
+            "name": name[:200],
+            # Masked again: the request may hold anything, whatever the panel offered.
+            "account_numbers": [ai.mask_card(number.strip()) for number in request.numbers],
+        },
+        client=client,
+        not_found="That account is no longer in Cash-Flow.",
+    )
+    started = body.get("import")
+    import_id = _optional_str(started.get("id")) if isinstance(started, dict) else None
+    if import_id is None:
+        raise CashflowError("Cash-Flow's answer was not in the expected shape.")
+    audit.record(
+        session,
+        AuditAction.document_statement_imported,
+        actor=actor,
+        document_id=document.id,
+        summary=f"Started importing {name} into Cash-Flow",
+        # How many numbers were remembered, not which: the log is no place for them.
+        details={
+            "account_id": request.account_id,
+            "import_id": import_id,
+            "numbers": len(request.numbers),
+        },
+    )
+    session.commit()
+    return StatementImportRead(status="started", account_id=request.account_id, import_id=import_id)
+
+
+def import_after_filing(
+    session: Session,
+    webdav: WebDavService,
+    settings: AppSettings,
+    document_id: str,
+    request: StatementImportRequest,
+    *,
+    actor: Actor,
+    client: httpx.Client | None = None,
+) -> StatementImportRead:
+    """Import a statement approve has just filed. Never raises, as link_after_filing."""
+    try:
+        return import_statement(
+            session, webdav, settings, document_id, request, actor=actor, client=client
+        )
+    except AppError as exc:
+        session.rollback()
+        logger.info("Importing %s into Cash-Flow failed: %s", document_id, exc.message)
+        message = exc.message
+    except Exception:  # noqa: BLE001 - the approval already happened; it must still be reported
+        session.rollback()
+        logger.exception("Importing %s into Cash-Flow failed unexpectedly", document_id)
+        message = "Something went wrong while importing into Cash-Flow."
+    return StatementImportRead(status="failed", account_id=request.account_id, message=message)
 
 
 def nextcloud_link(webdav_base_url: str, path: str, file_id: str | None) -> str:

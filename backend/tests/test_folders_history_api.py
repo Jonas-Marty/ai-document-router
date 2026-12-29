@@ -432,6 +432,23 @@ class TestRoutingEndpoints:
         assert body["history_entry"]["final_filename"] == "Filed Name.pdf"
         assert body["history_entry"]["revertible"] is True
 
+    def test_a_statement_that_cannot_be_imported_is_still_filed(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        body = configured.post(
+            f"/api/v1/documents/{make_document()}/approve",
+            json={
+                "final_name": "Statement",
+                "final_folder_path": ROOT,
+                "statement_import": {"account_id": "acc-1", "numbers": []},
+            },
+        ).json()
+
+        assert body["document"]["status"] == "moved"
+        # No Cash-Flow is connected here.
+        assert body["statement_import"]["status"] == "failed"
+        assert "Connect Cash-Flow" in body["statement_import"]["message"]
+
     def test_approve_from_fields_assembles_the_name(
         self, configured: TestClient, fake: FakeWebDav
     ) -> None:

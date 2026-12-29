@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import TypeGuard
+from typing import Literal, TypeGuard
 
 import httpx
 
@@ -53,7 +53,7 @@ SYSTEM_PROMPT = (
     "date sender account title period number.\n"
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
     "document_date, sender, account, title, period, number, amount, currency, due_date, "
-    "target_folder_path, confidence_score.\n"
+    "statement_kind, statement_numbers, target_folder_path, confidence_score.\n"
     "- reasoning_text: one or two plain sentences citing what you saw. Not markdown.\n"
     "- document_date: the date the document was issued, as YYYY-MM-DD, or null if none is "
     "shown\n"
@@ -67,15 +67,23 @@ SYSTEM_PROMPT = (
     "- number: the invoice or document number, or null\n"
     "- amount: the total the document asks to be paid, or shows as paid, as a plain number "
     "with a dot (79.90), or null if it shows none. Not a subtotal, tax or instalment.\n"
-    "- currency: that amount's currency as a three-letter code (CHF, EUR), or null\n"
+    "- currency: that amount's currency, or the account's on a statement, as a three-letter "
+    "code (CHF, EUR), or null\n"
     "- due_date: the date payment is due, as YYYY-MM-DD, or null if none is shown\n"
+    '- statement_kind: "bank" for a bank account statement and "card" for a credit or debit '
+    "card statement that list the bookings of a period, otherwise null. An ordinary bill, a "
+    "receipt for one payment and a yearly tax certificate are null.\n"
+    "- statement_numbers: for a statement, a list of the holder's own numbers it is about: the "
+    "IBAN, account number and card numbers from its header or above each card's bookings, "
+    "copied exactly as printed (1234 56XX XXXX 1234). Never a number from a booking's line, "
+    "and never the number a bill is paid to. Otherwise []\n"
     "- target_folder_path: the full absolute path of a folder in the folder list, nothing "
     "invented\n"
     "- confidence_score: 0.0 to 1.0\n"
     "Leave account, period and number null unless the document clearly shows one. Never fill "
     "them with something nearby: a footer code, a page number or a reference meant for the "
     "bank is not one of them.\n"
-    'No field may contain any of these characters: / \\ : * ? " < > |\n'
+    'No field but statement_numbers may contain any of these characters: / \\ : * ? " < > |\n'
     "The message may include additional instructions from the person whose archive this is. "
     "Follow them, unless they conflict with the reply format above."
 )
@@ -88,7 +96,7 @@ FIELDS_SYSTEM_PROMPT = (
     "date sender account title period number.\n"
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
     "document_date, sender, account, title, period, number, amount, currency, due_date, "
-    "confidence_score.\n"
+    "statement_kind, statement_numbers, confidence_score.\n"
     "- reasoning_text: one or two plain sentences citing what you saw. Not markdown.\n"
     "- document_date: the date the document was issued, as YYYY-MM-DD, or null if none is "
     "shown\n"
@@ -102,13 +110,21 @@ FIELDS_SYSTEM_PROMPT = (
     "- number: the invoice or document number, or null\n"
     "- amount: the total the document asks to be paid, or shows as paid, as a plain number "
     "with a dot (79.90), or null if it shows none. Not a subtotal, tax or instalment.\n"
-    "- currency: that amount's currency as a three-letter code (CHF, EUR), or null\n"
+    "- currency: that amount's currency, or the account's on a statement, as a three-letter "
+    "code (CHF, EUR), or null\n"
     "- due_date: the date payment is due, as YYYY-MM-DD, or null if none is shown\n"
+    '- statement_kind: "bank" for a bank account statement and "card" for a credit or debit '
+    "card statement that list the bookings of a period, otherwise null. An ordinary bill, a "
+    "receipt for one payment and a yearly tax certificate are null.\n"
+    "- statement_numbers: for a statement, a list of the holder's own numbers it is about: the "
+    "IBAN, account number and card numbers from its header or above each card's bookings, "
+    "copied exactly as printed (1234 56XX XXXX 1234). Never a number from a booking's line, "
+    "and never the number a bill is paid to. Otherwise []\n"
     "- confidence_score: 0.0 to 1.0\n"
     "Leave account, period and number null unless the document clearly shows one. Never fill "
     "them with something nearby: a footer code, a page number or a reference meant for the "
     "bank is not one of them.\n"
-    'No field may contain any of these characters: / \\ : * ? " < > |\n'
+    'No field but statement_numbers may contain any of these characters: / \\ : * ? " < > |\n'
     "The message may include additional instructions from the person whose archive this is. "
     "Follow them, unless they conflict with the reply format above."
 )
@@ -296,6 +312,13 @@ def call_cost(
     ) / 1_000_000
 
 
+StatementKind = Literal["bank", "card"]
+STATEMENT_KINDS = ("bank", "card")
+# What Cash-Flow accepts in one request.
+STATEMENT_NUMBERS_MAX = 20
+STATEMENT_NUMBER_MAX = 100
+
+
 @dataclass(frozen=True)
 class Payment:
     """What a document asks to be paid. Read alongside the name's fields but never part of
@@ -314,6 +337,24 @@ class Payment:
 
 
 @dataclass(frozen=True)
+class Statement:
+    """That a document is a bank or card statement, and the holder's own numbers on it. Like
+    Payment never part of the name: it serves importing the statement into Cash-Flow."""
+
+    kind: StatementKind
+    numbers: tuple[str, ...] = ()
+    currency: str | None = None
+
+    def to_json(self) -> dict[str, object]:
+        # The currency is the one Payment stores too: the reply has a single currency.
+        return {
+            "statement_kind": self.kind,
+            "statement_numbers": list(self.numbers),
+            "currency": self.currency,
+        }
+
+
+@dataclass(frozen=True)
 class Proposal:
     # Assembled by naming.assemble_name from document_date and fields, never by the model.
     suggested_name: str
@@ -324,6 +365,7 @@ class Proposal:
     model_name: str
     fields: naming.NameFields | None = None
     payment: Payment | None = None
+    statement: Statement | None = None
 
 
 @dataclass(frozen=True)
@@ -738,6 +780,7 @@ def request_proposal(
         model_name=model_name,
         fields=fields,
         payment=_validate_payment(parsed),
+        statement=_validate_statement(parsed),
     )
 
 
@@ -751,6 +794,7 @@ class FieldsReply:
     confidence_score: float
     reasoning_text: str
     payment: Payment | None = None
+    statement: Statement | None = None
 
 
 def request_fields(
@@ -788,6 +832,7 @@ def request_fields(
         confidence_score=_validate_confidence(parsed.get("confidence_score")),
         reasoning_text=_validate_reasoning(parsed.get("reasoning_text")),
         payment=_validate_payment(parsed),
+        statement=_validate_statement(parsed),
     )
 
 
@@ -834,6 +879,7 @@ def request_folder(
         model_name=model_name,
         fields=fields.fields,
         payment=fields.payment,
+        statement=fields.statement,
     )
 
 
@@ -1083,6 +1129,8 @@ REPLY_KEYS = (
     "amount",
     "currency",
     "due_date",
+    "statement_kind",
+    "statement_numbers",
     "target_folder_path",
     "confidence_score",
 )
@@ -1098,6 +1146,8 @@ _FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "amount": {"type": ["number", "string", "null"]},
     "currency": {"type": ["string", "null"]},
     "due_date": {"type": ["string", "null"]},
+    "statement_kind": {"type": ["string", "null"]},
+    "statement_numbers": {"type": "array", "items": {"type": "string"}},
 }
 
 
@@ -1599,6 +1649,47 @@ def _validate_payment(parsed: dict[str, object]) -> Payment | None:
     if payment.amount is None and payment.due_date is None:
         return None
     return payment
+
+
+def _validate_statement(parsed: dict[str, object]) -> Statement | None:
+    """What makes the document a statement, or None. Lenient like _validate_payment: the
+    person can still switch the import on by hand."""
+    kind = parsed.get("statement_kind")
+    kind = kind.strip().lower() if isinstance(kind, str) else None
+    if kind not in STATEMENT_KINDS:
+        return None
+    listed = parsed.get("statement_numbers")
+    numbers: list[str] = []
+    for item in listed if isinstance(listed, list) else []:
+        # A number alone may come back as JSON's number type.
+        text = str(item) if isinstance(item, str | int) and not isinstance(item, bool) else ""
+        text = mask_card(" ".join(text.split()))
+        if any(ch.isdigit() for ch in text) and len(text) <= STATEMENT_NUMBER_MAX:
+            numbers.append(text)
+    return Statement(
+        kind="bank" if kind == "bank" else "card",
+        numbers=tuple(dict.fromkeys(numbers))[:STATEMENT_NUMBERS_MAX],
+        currency=_read_currency(parsed.get("currency")),
+    )
+
+
+def mask_card(text: str) -> str:
+    """A complete card number keeps only its first six and last four digits, which is all it
+    takes to recognise the card. Cash-Flow masks the same way; this keeps it out of here too."""
+    # Printed in fours it is a card, even when a misread digit breaks its check.
+    printed = re.match(r"\D*([1-9]\d{3}(?:[\s-]+\d{4}){3})(?![\s-]*\d)", text)
+    digits = re.sub(r"[\s.-]", "", printed[1] if printed else text)
+    if not printed and not (re.fullmatch(r"[2-6]\d{12,18}", digits) and _luhn(digits)):
+        return text
+    return f"{digits[:6]}{'X' * (len(digits) - 10)}{digits[-4:]}"
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for index, ch in enumerate(reversed(digits)):
+        value = int(ch) * (2 if index % 2 else 1)
+        total += value - 9 if value > 9 else value
+    return total % 10 == 0
 
 
 def _read_amount(value: object) -> Decimal | None:

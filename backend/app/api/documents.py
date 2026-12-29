@@ -154,10 +154,22 @@ def approve_document(
             actor=Actor.from_user(user),
         )
         session.refresh(document)
+    statement_import = None
+    if payload.statement_import:
+        statement_import = cashflow_service.import_after_filing(
+            session,
+            webdav,
+            app_settings,
+            document.id,
+            payload.statement_import,
+            actor=Actor.from_user(user),
+        )
+        session.refresh(document)
     return RoutedResponse(
         document=documents_service.to_read_schema(session, document),
         history_entry=HistoryEntryRead.from_model(entry),
         cashflow_link=cashflow_link,
+        statement_import=statement_import,
     )
 
 

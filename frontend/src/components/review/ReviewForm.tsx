@@ -35,6 +35,7 @@ import { FolderPathInput } from "./FolderPathInput";
 import { RescanNotes } from "./RescanNotes";
 import { effectiveName, type ReviewFormValues, rememberPrompts } from "./reviewFormSchema";
 import { SiblingList } from "./SiblingList";
+import { StatementPanel } from "./StatementPanel";
 
 export interface ReviewFormProps {
   document: Document;
@@ -578,6 +579,7 @@ export function ReviewForm({
         )}
       </div>
 
+      {cashflowConnected && <StatementPanel document={document} />}
       {cashflowConnected && <CashflowPanel documentId={document.id} />}
 
       {producedBy}

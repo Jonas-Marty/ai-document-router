@@ -110,6 +110,7 @@ class AuditAction(enum.StrEnum):
     document_relocated = "document.relocated"
     history_reverted = "history.reverted"
     document_cashflow_linked = "document.cashflow_linked"
+    document_statement_imported = "document.statement_imported"
     settings_updated = "settings.updated"
     ai_endpoint_created = "ai_endpoint.created"
     ai_endpoint_updated = "ai_endpoint.updated"
@@ -203,6 +204,10 @@ class Proposal(SQLModel, table=True):
     amount: str | None = None
     currency: str | None = None
     due_date: date | None = None
+    # "bank" or "card" when the document is a statement, with the holder's own numbers as
+    # printed (a full card number masked), for importing it into Cash-Flow (SPEC 6.4e).
+    statement_kind: str | None = None
+    statement_numbers: list[str] | None = Field(default=None, sa_column=Column(JSON))
     # The exact user message built for this proposal (folder tree, sample filenames, naming
     # hint, document text) -- SPEC 8.3.5a. Nullable because proposals stored before this field
     # existed have nothing to backfill it with.

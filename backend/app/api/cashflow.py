@@ -16,6 +16,9 @@ from app.schemas import (
     CashflowSettingsWrite,
     CashflowTestRead,
     CashflowTransactionsResponse,
+    StatementAccountsResponse,
+    StatementImportRead,
+    StatementImportRequest,
 )
 from app.services import cashflow as cashflow_service
 from app.services.audit import Actor
@@ -135,6 +138,29 @@ def link_to_cashflow(
         description=payload.description,
     )
     return CashflowLinkRead(status="linked", transaction_id=payload.transaction_id)
+
+
+@router.get("/documents/{document_id}/cashflow/statement")
+def statement_accounts(
+    document_id: str, session: SessionDep, app_settings: AppSettingsDep
+) -> StatementAccountsResponse:
+    """Takes no numbers: they are the proposal's, and a URL ends up in access logs."""
+    return cashflow_service.statement_accounts(session, app_settings, document_id)
+
+
+@router.post("/documents/{document_id}/cashflow/statement")
+def import_statement(
+    document_id: str,
+    payload: StatementImportRequest,
+    session: SessionDep,
+    user: CurrentUserDep,
+    webdav: WebDavDep,
+    app_settings: AppSettingsDep,
+) -> StatementImportRead:
+    """Retry for an import that could not be started after filing."""
+    return cashflow_service.import_statement(
+        session, webdav, app_settings, document_id, payload, actor=Actor.from_user(user)
+    )
 
 
 def _amount(value: str) -> Decimal:

@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsDesktop, useIsWide } from "@/hooks/useBreakpoint";
-import { useCashflowLinkRetry } from "@/hooks/useCashflow";
+import { useCashflowLinkRetry, useStatementImportNotice } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
@@ -43,11 +43,18 @@ import { useFolderContext } from "@/hooks/useFolders";
 import { useKnowledge, useKnownSenders } from "@/hooks/useKnowledge";
 import { useReviewList } from "@/hooks/useReviewList";
 import { useReviewShortcuts } from "@/hooks/useReviewShortcuts";
+import { useStatementImport } from "@/hooks/useStatementImport";
 import { useUndoFiling } from "@/hooks/useUndoFiling";
 import { HIGHLIGHT_FIELDS, type HighlightField } from "@/lib/fieldMatch";
 import { tidyFolderPath } from "@/lib/folderPath";
 import { ApiError } from "@/services/api/errors";
-import type { CashflowLinkResult, Document, RoutedResponse } from "@/services/api/types";
+import type {
+  CashflowLinkResult,
+  Document,
+  RoutedResponse,
+  StatementImportRequest,
+  StatementImportResult,
+} from "@/services/api/types";
 
 /** The review field an element edits, by the ids ReviewForm gives its inputs. */
 function highlightFieldOf(element: EventTarget): HighlightField | null {
@@ -70,6 +77,7 @@ export default function ReviewPage() {
   const { list, document, currentId } = review;
   const { offerUndo } = useUndoFiling();
   const offerLinkRetry = useCashflowLinkRetry();
+  const showStatementImport = useStatementImportNotice();
 
   // SPEC 8.8: a reload or a shared link lands on the same document, so the URL names the
   // current one as soon as there is one.
@@ -134,6 +142,7 @@ export default function ReviewPage() {
         review={review}
         onFiled={offerUndo}
         onLinkFailed={offerLinkRetry}
+        onStatementImport={showStatementImport}
       />
     );
   }
@@ -207,6 +216,7 @@ function DocumentReview({
   review,
   onFiled,
   onLinkFailed,
+  onStatementImport,
 }: {
   document: Document;
   review: ReturnType<typeof useReviewList>;
@@ -214,6 +224,12 @@ function DocumentReview({
   onFiled: (response: RoutedResponse, message: string) => void;
   /** Offers Retry for a Cash-Flow link that failed after filing (useCashflowLinkRetry). */
   onLinkFailed: (documentId: string, failed: CashflowLinkResult, description: string) => void;
+  /** Says how starting a Cash-Flow import went (useStatementImportNotice). */
+  onStatementImport: (
+    documentId: string,
+    request: StatementImportRequest,
+    result: StatementImportResult,
+  ) => void;
 }) {
   const isDesktop = useIsDesktop();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -248,6 +264,7 @@ function DocumentReview({
   }, [document.proposal_status]);
 
   const values = methods.watch();
+  const statement = useStatementImport(document, values);
   const pdfText = usePdfText(document.id, pdf);
   const highlights = useFieldHighlights(pdfText.data, values, knownSenders);
   const folderPath = values.folderPath;
@@ -273,10 +290,11 @@ function DocumentReview({
   function handleApprove(values: ReviewFormValues) {
     setApproveError(null);
     const moveOn = moveOnFrom(document.id);
+    const statementImport = statement.request;
     approveMutation.mutate(
       {
         id: document.id,
-        body: approveRequestFor(values, rememberPrompts(values, knownSenders)),
+        body: approveRequestFor(values, rememberPrompts(values, knownSenders), statementImport),
       },
       {
         onSuccess: (response) => {
@@ -287,6 +305,9 @@ function DocumentReview({
           );
           if (response.cashflow_link?.status === "failed") {
             onLinkFailed(document.id, response.cashflow_link, values.cashflowDescription);
+          }
+          if (statementImport && response.statement_import) {
+            onStatementImport(document.id, statementImport, response.statement_import);
           }
           moveOn();
         },
@@ -354,7 +375,7 @@ function DocumentReview({
     debouncedFolderPath === tidiedFolderPath &&
     folderContext.data?.path === tidiedFolderPath &&
     folderContext.data.exists;
-  const canApprove = methods.formState.isValid && !collision && folderReady;
+  const canApprove = methods.formState.isValid && !collision && folderReady && statement.ready;
 
   // SPEC 8.4: no keyboard shortcuts on mobile at all. Also suppressed while the folder
   // picker is open (its tree has arrow keys and Enter of its own) or the cheat sheet has
@@ -409,6 +430,8 @@ function DocumentReview({
       approveError={approveError}
       onApprove={submitApprove}
       willLink={values.cashflowTransactionId !== ""}
+      willImport={statement.request !== null}
+      hint={statement.needsAccount ? "Choose a Cash-Flow account, or turn the import off." : null}
       onLater={handleLater}
       onTrash={handleTrash}
     />

@@ -575,7 +575,10 @@ def _store(
             target_folder_path=proposal.target_folder_path,
             document_date=proposal.document_date,
             **(proposal.fields.to_json() if proposal.fields else {}),
-            **(proposal.payment.to_json() if proposal.payment else {}),
+            **{
+                **(proposal.payment.to_json() if proposal.payment else {}),
+                **(proposal.statement.to_json() if proposal.statement else {}),
+            },
             confidence_score=proposal.confidence_score,
             reasoning_text=proposal.reasoning_text,
             model_name=proposal.model_name,

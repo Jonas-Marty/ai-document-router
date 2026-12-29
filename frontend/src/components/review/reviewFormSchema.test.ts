@@ -35,6 +35,9 @@ function values(overrides: Partial<ReviewFormValues> = {}): ReviewFormValues {
     dueDate: "",
     cashflowTransactionId: "",
     cashflowDescription: "",
+    importStatement: false,
+    statementAccountId: null,
+    removedNumbers: [],
     ...overrides,
   };
 }

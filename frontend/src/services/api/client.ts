@@ -63,6 +63,9 @@ import type {
   SimilarDocument,
   SimilarNamesQuery,
   StartRunRequest,
+  StatementAccounts,
+  StatementImportRequest,
+  StatementImportResult,
   StepLimit,
   TestSet,
   TestSetDetail,
@@ -122,6 +125,8 @@ export interface ApiClient {
     documentId: string,
     params: CashflowCandidatesQuery,
   ): Promise<CashflowCandidates>;
+  getStatementAccounts(documentId: string): Promise<StatementAccounts>;
+  importStatement(documentId: string, body: StatementImportRequest): Promise<StatementImportResult>;
   linkToCashflow(
     documentId: string,
     transactionId: string,
@@ -373,6 +378,24 @@ export class HttpApiClient implements ApiClient {
     return this.request<CashflowCandidates>(
       "GET",
       `/documents/${encodeURIComponent(documentId)}/cashflow/candidates${query({ ...params })}`,
+    );
+  }
+
+  getStatementAccounts(documentId: string): Promise<StatementAccounts> {
+    return this.request<StatementAccounts>(
+      "GET",
+      `/documents/${encodeURIComponent(documentId)}/cashflow/statement`,
+    );
+  }
+
+  importStatement(
+    documentId: string,
+    body: StatementImportRequest,
+  ): Promise<StatementImportResult> {
+    return this.request<StatementImportResult>(
+      "POST",
+      `/documents/${encodeURIComponent(documentId)}/cashflow/statement`,
+      body,
     );
   }
 

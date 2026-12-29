@@ -21,6 +21,16 @@ export interface ActionBarProps {
   onTrash: () => void;
   /** Approve also links the filed document to a Cash-Flow transaction. */
   willLink?: boolean;
+  /** Approve also starts importing it into Cash-Flow as a statement. */
+  willImport?: boolean;
+  /** What Approve is waiting for, when it is not next to the button. */
+  hint?: string | null;
+}
+
+function approveLabel(willLink: boolean, willImport: boolean): string {
+  if (willLink && willImport) return "Approve, move, link & import";
+  if (willLink) return "Approve, move & link";
+  return willImport ? "Approve, move & import" : "Approve & move";
 }
 
 /** SPEC 8.4's sticky bottom action bar: full-width primary Approve, Later and Trash as icon
@@ -38,6 +48,8 @@ export function ActionBar({
   onLater,
   onTrash,
   willLink = false,
+  willImport = false,
+  hint = null,
 }: ActionBarProps) {
   const [confirmTrash, setConfirmTrash] = useState(false);
   const busy = isApproving || isLater || isTrashing;
@@ -49,10 +61,11 @@ export function ActionBar({
           {approveError}
         </p>
       )}
+      {hint && <p className="mb-2 px-1 text-sm text-muted-foreground">{hint}</p>}
       <div className="flex items-center gap-2">
         <Button className="h-11 min-w-0 flex-1" disabled={!canApprove || busy} onClick={onApprove}>
           {isApproving && <Loader2 className="animate-spin" />}
-          {willLink ? "Approve, move & link" : "Approve & move"}
+          {approveLabel(willLink, willImport)}
         </Button>
         <Button
           variant="outline"
