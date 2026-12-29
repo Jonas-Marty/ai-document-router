@@ -40,6 +40,7 @@ from app.schemas import (
     CashflowLinkRead,
     CashflowSettingsRead,
     CashflowSettingsWrite,
+    CashflowSplitPartRead,
     CashflowTransactionRead,
 )
 from app.services import audit, crypto, urls
@@ -94,6 +95,13 @@ class Account:
 
 
 @dataclass(frozen=True)
+class SplitPart:
+    description: str | None
+    amount: Decimal
+    category_name: str | None
+
+
+@dataclass(frozen=True)
 class Transaction:
     id: str
     occurred_on: date
@@ -105,6 +113,7 @@ class Transaction:
     category_name: str | None
     currency_code: str | None
     attachment_count: int
+    split_parts: tuple[SplitPart, ...] = ()
 
     def to_read(self) -> CashflowTransactionRead:
         return CashflowTransactionRead(
@@ -118,6 +127,14 @@ class Transaction:
             category_name=self.category_name,
             currency_code=self.currency_code,
             attachment_count=self.attachment_count,
+            split_parts=[
+                CashflowSplitPartRead(
+                    description=part.description,
+                    amount=f"{part.amount:.2f}",
+                    category_name=part.category_name,
+                )
+                for part in self.split_parts
+            ],
         )
 
 
@@ -327,7 +344,31 @@ def _parse_transaction(row: object) -> Transaction | None:
         category_name=_optional_str(row.get("category_name")),
         currency_code=_optional_str(row.get("currency_code")),
         attachment_count=count if isinstance(count, int) and count >= 0 else 0,
+        split_parts=_parse_split_parts(row.get("split_parts")),
     )
+
+
+def _parse_split_parts(value: object) -> tuple[SplitPart, ...]:
+    """The parts of a split. All or nothing: a list with a part missing would not add up to
+    the amount beside it. Older Cash-Flow versions send none."""
+    if not isinstance(value, list):
+        return ()
+    parts = []
+    for item in value:
+        if not isinstance(item, dict):
+            return ()
+        try:
+            amount = Decimal(str(item.get("amount"))).quantize(Decimal("0.01"))
+        except InvalidOperation:
+            return ()
+        parts.append(
+            SplitPart(
+                description=_optional_str(item.get("description")),
+                amount=amount,
+                category_name=_optional_str(item.get("category_name")),
+            )
+        )
+    return tuple(parts)
 
 
 def _optional_str(value: object) -> str | None:

@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCashflowCandidates, useCashflowSettings } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { isDistant, signedAmount, timing, transactionUrl } from "@/lib/cashflow";
+import { isDistant, signedAmount, timing, transactionTitle, transactionUrl } from "@/lib/cashflow";
 import { isIsoDate } from "@/lib/dateFormat";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
@@ -299,16 +299,15 @@ function TransactionOption({
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex justify-between gap-2 text-sm">
-            <span className="min-w-0 font-medium break-words">
-              {transaction.description ?? "No description"}
-            </span>
+            <span className="min-w-0 font-medium break-words">{transactionTitle(transaction)}</span>
             <span className="shrink-0 font-medium tabular-nums">{signedAmount(transaction)}</span>
           </span>
           <span className="text-sm text-muted-foreground">
             {[
               format.date(transaction.occurred_on),
               transaction.account_name,
-              transaction.category_name,
+              // Like the description, a split's category is only one part's.
+              transaction.split_parts.length > 0 ? "Split" : transaction.category_name,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -329,7 +328,7 @@ function TransactionOption({
             target="_blank"
             rel="noopener noreferrer"
             title="Open in Cash-Flow"
-            aria-label={`Open ${transaction.description ?? "transaction"} in Cash-Flow`}
+            aria-label={`Open ${transactionTitle(transaction)} in Cash-Flow`}
           >
             <ExternalLink aria-hidden="true" />
           </a>

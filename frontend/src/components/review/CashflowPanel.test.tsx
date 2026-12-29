@@ -36,6 +36,7 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
     category_name: "Telefon",
     currency_code: "CHF",
     attachment_count: 0,
+    split_parts: [],
     ...overrides,
   };
 }
@@ -151,6 +152,35 @@ describe("CashflowPanel", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Don't link" }));
     expect(latest?.cashflowTransactionId).toBe("");
+  });
+
+  const split = {
+    id: "s1",
+    description: "Milk",
+    split_parts: [
+      { description: "Milk", amount: "9.90", category_name: "Groceries" },
+      { description: null, amount: "70.00", category_name: "Household" },
+    ],
+  };
+
+  it("names every part of a split with its amount", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [candidate(split)], preselected_id: null }),
+    );
+    renderPanel();
+    expect(await screen.findByText("Milk (9.90), Household (70.00)")).toBeInTheDocument();
+    expect(screen.getByText("−79.90")).toBeInTheDocument();
+    expect(screen.getByText("12.11.2026 · ZKB Privatkonto · Split")).toBeInTheDocument();
+  });
+
+  it("names every part of a split in Search too", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [], preselected_id: null }),
+    );
+    vi.mocked(apiClient.searchCashflowTransactions).mockResolvedValue([transaction(split)]);
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: "Search Cash-Flow" }));
+    expect(await screen.findByText("Milk (9.90), Household (70.00)")).toBeInTheDocument();
   });
 
   it("opens a transaction in Cash-Flow without choosing it", async () => {

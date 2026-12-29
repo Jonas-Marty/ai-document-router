@@ -24,6 +24,19 @@ export function signedAmount(transaction: CashflowTransaction): string {
   return transaction.amount;
 }
 
+/** What to call a transaction. A split names every part with its amount, "Milk (3.20), Soap
+ * (4.50)", since its own description is only one part's. */
+export function transactionTitle(transaction: CashflowTransaction): string {
+  if (transaction.split_parts.length > 0) {
+    return transaction.split_parts
+      .map(
+        (part) => `${part.description ?? part.category_name ?? "No description"} (${part.amount})`,
+      )
+      .join(", ");
+  }
+  return transaction.description ?? "No description";
+}
+
 /** Cash-Flow's own page for a transaction, where its documents are listed. For a split it
  * opens the whole split, through the part a document gets attached to. */
 export function transactionUrl(baseUrl: string, transactionId: string): string {

@@ -1376,6 +1376,9 @@ the review suggests the transaction a document belongs to and approve links the 
   match is preselected when `preselect` is on; otherwise "Don't link" is.
 - **Opening.** Each transaction in the panel has a button that opens it in Cash-Flow in a new
   tab (`<base_url>/edit/<id>`) without choosing it.
+- **Splits.** A split is one entry with the summed amount. Its title names every part with its
+  amount, "Milk (9.90), Soap (4.50)", from `split_parts`; a Cash-Flow that does not send them
+  shows the one description it gives. The document is attached to the entry's own id, one part.
 - **Linking** runs after the move has committed: the file's `oc:fileid` is read by PROPFIND and
   `POST /api/public/attachments` gets the `/f/<fileid>` permalink, the file id and the path. A
   failure is reported in the approve response and offered for retry; it never undoes the filing.
