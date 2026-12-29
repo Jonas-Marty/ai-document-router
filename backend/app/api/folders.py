@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Query
+from urllib.parse import quote
+
+from fastapi import APIRouter, Query, Response
+from fastapi.responses import StreamingResponse
 
 from app.deps import AppSettingsDep, BrowseWebDavDep, CurrentUserDep, WebDavDep
 from app.schemas import CreateFolderPathRequest, CreateFolderRequest, FolderContext, FolderNode
@@ -56,3 +59,24 @@ def read_context(
     all: bool = Query(False),
 ) -> FolderContext:
     return folders_service.context(webdav, app_settings, path, filename, every_file=all)
+
+
+@router.get("/folders/file")
+def read_file(
+    _user: CurrentUserDep,
+    webdav: WebDavDep,
+    app_settings: AppSettingsDep,
+    path: str = Query(...),
+) -> Response:
+    media_type, chunks = folders_service.open_file(webdav, app_settings, path)
+    filename = quote(path.rsplit("/", 1)[-1])
+    return StreamingResponse(
+        chunks,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{filename}",
+            # HTML in a file named .png must not run here. nginx says so too, but this has to
+            # hold without it.
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

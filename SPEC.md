@@ -892,6 +892,8 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/documents/dismiss-former` | `{ folder }` | `{ dismissed: number }` — the open documents waiting in that former watch folder (6.4c) |
 | POST | `/documents/estimate` | `{ document_ids, configuration_id }` | `AnalysisEstimate` (6.4b) |
 | GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime |
+| GET | `/documents/{id}/similar` | — | `SimilarDocument[]` — other documents that read the same (6.2c) |
+| GET | `/documents/{id}/similar-names?folder_path=..&name=..&sender=..` | — | `SimilarDocument[]` with `id` null — files in that folder with a similar name (6.2c) |
 | POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4); optional `cashflow_transaction_id` (+ `cashflow_description`) links the filed document to that Cash-Flow transaction (6.4d) | `{ document, history_entry, cashflow_link }` — `cashflow_link` is null unless linking was asked; a failed link is `{ status: "failed", message }`, never a failed approve |
 | POST | `/documents/{id}/skip` | — | `{ document }` |
 | POST | `/documents/{id}/trash` | — | `{ document, history_entry }` |
@@ -899,6 +901,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/documents/{id}/regenerate` | `{ configuration_id? }` | `{ document }` — re-runs the analysis; with `configuration_id`, with that configuration from now on (the default's id clears the pick) |
 | GET | `/folders/tree?path=/&depth=1` | — | `FolderNode[]` |
 | POST | `/folders` | `{ parent_path, name }` | `FolderNode` |
+| GET | `/folders/file?path=..` | — | a PDF or image inside the allowed roots, streamed inline; its type comes from the extension, any other is 422 |
 | GET | `/folders/context?path=..&filename=..&all=` | — | `FolderContext` — the 5 newest files; with `all=true` every file, newest first, at most 2000 |
 | POST | `/history/{id}/revert` | — | `{ history_entry, document }` |
 | GET | `/audit?limit=50&cursor=..&category=..` | — | `AuditPage`, newest first — the caller's own events; `category` is `documents` \| `ai` \| `settings` \| `auth` |
@@ -1077,6 +1080,25 @@ moved outside the app. The new path is recorded, never written: nothing on WebDA
 
 Audit: `document.relocated`. A server that reports no ids behaves as before, apart from the
 same-bytes rule for waiting scans.
+
+### 6.2c Documents scanned twice (`services/duplicates.py`)
+A second scan has other bytes and often a slightly different name, so 6.2 step 1 does not see
+it. Two checks do, both without a model, both asked for by the review and neither stored:
+
+- **Text** (`/documents/{id}/similar`). The document's current reading is compared with that of
+  every other document of the same user, whatever its status. They are the same document when
+  they share at least 80% of their words (counted with repeats), or 60% when two or more dates
+  agree, have at least one date or number of 5+ digits in common, and neither has one that
+  contradicts the other's. Documents with the same bytes match however they were read. A contradiction needs a value on *each*
+  side that the other lacks, since a poor scan loses lines. Long numbers one digit apart count
+  as one misread number; dates must agree exactly, because one digit is all that separates two
+  monthly payslips. A text under 10 words is not compared. The `same_file_as` document is left out.
+- **Name** (`/documents/{id}/similar-names`), for files in the target folder the app never
+  read: the same leading date, the sender in the name, a further word or number in common and
+  no contradicting numbers. Files whose text is known are left to the text check. A folder
+  outside the allowed roots, missing or unreachable gives an empty list, not an error.
+
+A document whose scan reads as nothing cannot be checked, and one whose date was misread is missed.
 
 ### 6.3 Proposal generation (`services/ai.py`)
 
@@ -1664,10 +1686,12 @@ A **hand-written name** replaces the fields: approve sends `final_name` instead 
 also show a one-line banner: "Low confidence — check the folder and date." Confidence never
 changes app behaviour. There is no auto-approval at any threshold.
 
-A document with `same_file_as` shows a one-line amber note above the name: "Same file as one
-found on <date>, filed as <path>." (or "which went to the trash", "which is still in the inbox",
-"which was set aside", "whose filing failed"). Nothing is decided for the person; Trash is
-the usual answer.
+### 7.4a Scanned before
+An amber note above the name says when the document may be a second copy: "Same file as an
+earlier one" (`same_file_as`), "Looks like a re-scan" (6.2c, text) or "Might already be filed"
+(6.2c, name only). Each earlier document is a row with its current name and where it is, and
+opens in a new browser tab. Nothing is blocked or decided for the person; Trash is the usual
+answer. Nothing is shown while a check runs, when it finds nothing, or when it fails.
 
 ---
 

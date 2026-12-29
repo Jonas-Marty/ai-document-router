@@ -27,11 +27,12 @@ import {
 import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
-import type { Document, DocumentStatus, SameFile } from "@/services/api/types";
+import type { Document } from "@/services/api/types";
 import { CashflowPanel, PaymentFields } from "./CashflowPanel";
 import { ConfidenceBadge, isLowConfidence } from "./ConfidenceBadge";
 import { ExtractedText } from "./ExtractedText";
 import { FolderPathInput } from "./FolderPathInput";
+import { RescanNotes } from "./RescanNotes";
 import { effectiveName, type ReviewFormValues, rememberPrompts } from "./reviewFormSchema";
 import { SiblingList } from "./SiblingList";
 
@@ -386,7 +387,12 @@ export function ReviewForm({
         </div>
       )}
 
-      {document.same_file_as && <SameFileNote earlier={document.same_file_as} />}
+      <RescanNotes
+        document={document}
+        folderPath={tidiedFolderPath}
+        name={name}
+        sender={handWritten ? "" : sender}
+      />
 
       {settings?.store_ocr_text && document.ocr_status === "ready" && (
         <p className="text-sm text-muted-foreground">
@@ -704,29 +710,5 @@ function NamePanel({
         )}
       </div>
     </section>
-  );
-}
-
-const SAME_FILE_WHERE: Record<DocumentStatus, (path: string) => string> = {
-  moved: (path) => `filed as ${path}`,
-  trashed: () => "which went to the trash",
-  pending: () => "which is still in the inbox",
-  skipped: () => "which is still in the inbox",
-  dismissed: () => "which was set aside",
-  failed: () => "whose filing failed",
-};
-
-/** The same bytes were found before. Usually a scan synced twice, so the likely next step is
- * Trash; the proposal is the earlier one's, reused rather than asked for again. */
-function SameFileNote({ earlier }: { earlier: SameFile }) {
-  const format = useDateFormat();
-  return (
-    <div
-      role="status"
-      className="rounded-md border border-amber-600/30 bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-950 dark:text-amber-200"
-    >
-      Same file as one found on {format.dayOf(earlier.discovered_at)},{" "}
-      <span className="break-words">{SAME_FILE_WHERE[earlier.status](earlier.path)}</span>.
-    </div>
   );
 }

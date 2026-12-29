@@ -84,6 +84,22 @@ export interface SameFile {
   discovered_at: string; // ISO 8601 with UTC offset
 }
 
+/** What the document in review may be a second scan of. `id` is null for a file in the target
+ * folder that never was a document here; only its name was compared. */
+export interface SimilarDocument {
+  id: string | null;
+  path: string;
+  status: DocumentStatus | null;
+  discovered_at: string | null; // ISO 8601 with UTC offset
+  filed_at: string | null;
+}
+
+export interface SimilarNamesQuery {
+  folder_path: string;
+  name: string; // without the extension
+  sender: string;
+}
+
 export interface LastFiled {
   final_folder_path: string;
   final_name: string; // without the extension

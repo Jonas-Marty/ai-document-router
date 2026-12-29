@@ -6,7 +6,14 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { apiClient } from "@/services/api/client";
-import type { ApproveRequest, InboxPage, RegenerateChoice } from "@/services/api/types";
+import type {
+  ApproveRequest,
+  Document,
+  InboxPage,
+  RegenerateChoice,
+  SimilarDocument,
+  SimilarNamesQuery,
+} from "@/services/api/types";
 import { queryKeys } from "./queryKeys";
 
 // SPEC 8.8: often enough to follow a pending analysis step by step and show it as it lands.
@@ -27,6 +34,30 @@ export function prefetchDocument(queryClient: QueryClient, id: string) {
     queryKey: queryKeys.document(id),
     queryFn: () => apiClient.getDocument(id),
   });
+}
+
+/** Documents that read the same as this one. Keyed by when it was analysed, since another
+ * reading may find others. */
+export function useSimilarDocuments(document: Document) {
+  return useQuery({
+    queryKey: queryKeys.similarDocuments(document.id, document.analysed_at),
+    queryFn: () => apiClient.getSimilarDocuments(document.id),
+    enabled: document.reading !== null,
+  });
+}
+
+/** Files in the target folder whose name could be this document's. Debounced by the caller. */
+export function useSimilarNames(id: string, params: SimilarNamesQuery) {
+  return useQuery({
+    queryKey: queryKeys.similarNames(id, params),
+    queryFn: () => apiClient.getSimilarNames(id, params),
+    enabled: params.folder_path !== "" && params.name !== "" && params.sender !== "",
+  });
+}
+
+/** Where to look at a similar document: as a document here, or as the plain file it is. */
+export function similarContentUrl({ id, path }: Pick<SimilarDocument, "id" | "path">): string {
+  return id === null ? apiClient.getFileUrl(path) : apiClient.getDocumentContentUrl(id);
 }
 
 export function documentContentUrl(id: string): string {

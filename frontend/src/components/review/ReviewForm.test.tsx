@@ -24,6 +24,10 @@ vi.mock("@/services/api/client", () => ({
     listKnownSenders: vi.fn(),
     listUsedNameFields: vi.fn(),
     getFolderTree: vi.fn(),
+    getSimilarDocuments: vi.fn(() => Promise.resolve([])),
+    getSimilarNames: vi.fn(() => Promise.resolve([])),
+    getDocumentContentUrl: (id: string) => `/documents/${id}/content`,
+    getFileUrl: (path: string) => `/file?path=${path}`,
   },
 }));
 
@@ -330,13 +334,51 @@ describe("ReviewForm", () => {
       />,
     );
 
-    expect(
-      await screen.findByText(/filed as \/Documents\/Bank\/2026-11 Statement\.pdf/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/Same file as one found on 2026-12-04/);
+    const link = await screen.findByRole("link", { name: /2026-11 Statement\.pdf/ });
+    expect(link).toHaveAttribute("href", "/documents/doc-0/content");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("status")).toHaveTextContent(/Found on 2026-12-04 and already filed/);
 
     rerender(<Harness document={baseDocument} />);
     expect(screen.queryByText(/Same file as/)).not.toBeInTheDocument();
+  });
+
+  it("links the document a re-scan repeats, opening in a new tab", async () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    vi.mocked(apiClient.getSimilarDocuments).mockResolvedValueOnce([
+      {
+        id: "doc-0",
+        path: "/Documents/Bank/2026.01.18 TopCard.pdf",
+        status: "moved",
+        discovered_at: "2026-01-20T08:00:00Z",
+        filed_at: "2026-01-21T08:00:00Z",
+      },
+    ]);
+    render(
+      <Harness document={{ ...baseDocument, reading: { label: "Tesseract", text: "Text" } }} />,
+    );
+
+    expect(await screen.findByText("Looks like a re-scan")).toBeInTheDocument();
+    expect(screen.getByText(/as a document filed on 2026-01-21/)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "Open 2026.01.18 TopCard.pdf in a new tab" });
+    expect(link).toHaveAttribute("href", "/documents/doc-0/content");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("says when only the name of a file in the folder matches", async () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    vi.mocked(apiClient.getSimilarNames).mockResolvedValueOnce([
+      { id: null, path: "/Bank/old.pdf", status: null, discovered_at: null, filed_at: null },
+    ]);
+    render(<Harness document={fieldDocument} />);
+
+    expect(await screen.findByText("Might already be filed")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open old\.pdf/ })).toHaveAttribute(
+      "href",
+      "/file?path=/Bank/old.pdf",
+    );
   });
 
   describe("name fields (SPEC 7.1a)", () => {
