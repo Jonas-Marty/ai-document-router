@@ -53,7 +53,7 @@ MIN_NAME_WORD = 4
 _WORD = re.compile(r"\w+")
 _NUMBER = re.compile(r"\d[\d.,'’:\-]*")
 _NOT_DIGIT = re.compile(r"\D")
-_DAY_FIRST = re.compile(r"(?<!\d)(\d{1,2})[./](\d{1,2})[./]((?:19|20)?\d{2})(?!\d)")
+_DAY_FIRST = re.compile(r"(?<!\d)(\d{1,2})[./-] ?(\d{1,2})[./-] ?((?:19|20)?\d{2})(?!\d)")
 _YEAR_FIRST = re.compile(r"(?<!\d)((?:19|20)\d{2})[-./](\d{1,2})[-./](\d{1,2})(?!\d)")
 _MONTHS = (
     ("januar", "january", "janvier", "gennaio", "jan"),
@@ -70,11 +70,28 @@ _MONTHS = (
     ("dezember", "december", "décembre", "dicembre", "dez", "dec"),
 )
 _MONTH_NUMBER = {name: number for number, names in enumerate(_MONTHS, 1) for name in names}
+_MONTH_NAMES = "|".join(sorted(_MONTH_NUMBER, key=len, reverse=True))
 _NAMED_MONTH = re.compile(
-    r"(?:(?<!\d)(\d{1,2})\.?\s*)?\b("
-    + "|".join(sorted(_MONTH_NUMBER, key=len, reverse=True))
-    + r")\b\.?\s*((?:19|20)\d{2})(?!\d)"
+    rf"(?:(?<!\d)(\d{{1,2}})(?:\.|st|nd|rd|th|er)?\s*)?\b({_MONTH_NAMES})\b\.?,?\s*"
+    r"((?:19|20)\d{2})(?!\d)"
 )
+# "October 30, 2026", as English invoices print it.
+_MONTH_FIRST = re.compile(
+    rf"\b({_MONTH_NAMES})\b\.?\s*(\d{{1,2}})(?:st|nd|rd|th)?,?\s+((?:19|20)\d{{2}})(?!\d)"
+)
+
+# What a document calls itself. A receipt repeats its invoice's number, amounts and dates, and
+# so contradicts nothing in it; only this tells the two apart.
+_KINDS = {
+    "receipt": ("receipt", "quittung", "reçu", "ricevuta", "kaufbeleg", "zahlungsbestätigung"),
+    "invoice": ("invoice", "rechnung", "facture", "fattura"),
+    "reminder": ("mahnung", "zahlungserinnerung", "reminder", "rappel"),
+    "credit": ("gutschrift",),
+    "offer": ("offerte", "angebot", "quote", "quotation"),
+    "confirmation": ("auftragsbestätigung", "bestellbestätigung"),
+    "delivery": ("lieferschein",),
+}
+_KIND_OF = {word: kind for kind, words in _KINDS.items() for word in words}
 
 _NAME_DATE = re.compile(r"^((?:19|20)\d{2})[-._ ]?(\d{2})[-._ ]?(\d{2})(?!\d)")
 _NAME_WORD = re.compile(r"[^\W\d_]+")
@@ -86,6 +103,8 @@ class Fingerprint:
     # "2026-01-18", or "2026-01" where only a month is named.
     dates: frozenset[str]
     numbers: frozenset[str]
+    # By the first such word, since the title comes before "Invoice number" in a receipt.
+    kind: str | None
 
 
 @lru_cache(maxsize=4096)
@@ -114,12 +133,15 @@ def fingerprint(text: str) -> Fingerprint:
 
     rest = cut(_YEAR_FIRST, folded, (1, 2, 3))
     rest = cut(_DAY_FIRST, rest, (3, 2, 1))
+    rest = cut(_MONTH_FIRST, rest, (3, 1, 2))
     rest = cut(_NAMED_MONTH, rest, (3, 2, 1))
     numbers = (_NOT_DIGIT.sub("", found) for found in _NUMBER.findall(rest))
+    words = _WORD.findall(folded)
     return Fingerprint(
-        words=Counter(_WORD.findall(folded)),
+        words=Counter(words),
         dates=frozenset(dates),
         numbers=frozenset(n for n in numbers if len(n) >= MIN_NUMBER_DIGITS),
+        kind=next((_KIND_OF[word] for word in words if word in _KIND_OF), None),
     )
 
 
@@ -155,6 +177,8 @@ def same_text(a: Fingerprint, b: Fingerprint) -> bool:
     without any, two copies of a leaflet and two letters from one template look alike.
     """
     if min(a.words.total(), b.words.total()) < MIN_WORDS:
+        return False
+    if a.kind and b.kind and a.kind != b.kind:
         return False
     dates_shared = len(a.dates & b.dates)
     if not dates_shared and not a.numbers & b.numbers:
