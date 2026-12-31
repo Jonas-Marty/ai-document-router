@@ -37,6 +37,7 @@ from app.services import (
     configurations,
     connections,
     documents,
+    emails,
     knowledge,
     locate,
     progress,
@@ -742,6 +743,8 @@ def estimate(
     readings_needed = 0
     if plan.reading_method is ReadingMethod.vision:
         for document in chosen:
+            if emails.is_email(document.mime_type):
+                continue
             key = plan.reading_setup(searchable=document.ocr_status is OcrStatus.ready).key
             stored = session.exec(
                 select(Reading.id).where(

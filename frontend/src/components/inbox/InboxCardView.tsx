@@ -1,9 +1,10 @@
-import { AlertTriangle, Clock, FileText, Loader2, PauseCircle, PenLine } from "lucide-react";
+import { AlertTriangle, Clock, FileText, Loader2, Mail, PauseCircle, PenLine } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDateFormat } from "@/hooks/useDateFormat";
+import { isEmailFilename } from "@/lib/email";
 import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/client";
@@ -22,8 +23,17 @@ export const FLAG_LABELS: Record<CheckFlag, string> = {
 };
 
 /** The first page, small. A document with no thumbnail (an image the server can't render,
- * a file gone from the Nextcloud) shows a plain icon instead of a broken image. */
-export function Thumbnail({ id, className }: { id: string; className?: string }) {
+ * a file gone from the Nextcloud) shows a plain icon instead of a broken image; an email never
+ * has one. */
+export function Thumbnail({
+  id,
+  filename,
+  className,
+}: {
+  id: string;
+  filename: string;
+  className?: string;
+}) {
   const [failed, setFailed] = useState(false);
   return (
     <div
@@ -32,7 +42,9 @@ export function Thumbnail({ id, className }: { id: string; className?: string })
         className ?? "w-20 sm:w-24",
       )}
     >
-      {failed ? (
+      {isEmailFilename(filename) ? (
+        <Mail className="size-1/2 max-h-8 max-w-8 text-muted-foreground" aria-hidden="true" />
+      ) : failed ? (
         <FileText className="size-1/2 max-h-8 max-w-8 text-muted-foreground" aria-hidden="true" />
       ) : (
         <img
@@ -138,7 +150,7 @@ export function InboxCardView({
         />
       )}
       <div className="relative shrink-0">
-        <Thumbnail id={card.id} />
+        <Thumbnail id={card.id} filename={card.original_filename} />
         {group === "analyse" && card.analysis_stage && (
           <Badge variant="secondary" className="absolute bottom-1 left-1/2 -translate-x-1/2">
             Analysing

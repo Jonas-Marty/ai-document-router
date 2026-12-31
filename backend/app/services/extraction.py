@@ -19,6 +19,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 
+from app.services import emails
+
 logger = logging.getLogger(__name__)
 
 # SPEC 6.3: by default the model sees the first 6000 characters; a configuration can send
@@ -64,7 +66,12 @@ def sha256(data: bytes) -> str:
 
 
 def guess_mime_type(filename: str, server_content_type: str | None = None) -> str:
-    """Prefer what the server told us; fall back to the extension."""
+    """Prefer what the server told us; fall back to the extension.
+
+    Except for an email: servers differ on what to call one, and the app has to recognise it."""
+    email_type = emails.EMAIL_TYPES.get(extension_of(filename))
+    if email_type is not None:
+        return email_type
     if server_content_type:
         return server_content_type
     guessed, _ = mimetypes.guess_type(filename)
@@ -257,6 +264,12 @@ def extract(
             text_error=text_error,
         )
 
+    if emails.is_email(mime_type):
+        try:
+            return build(page_count=None, text=_email_text(data), text_error=None)
+        except emails.EmailUnreadable as exc:
+            return build(page_count=None, text="", text_error=str(exc))
+
     if mime_type != PDF_MIME:
         # Images have no pages and no text layer. SPEC 4.1: page_count is null for images.
         return build(page_count=None, text="", text_error=NO_TEXT_LAYER_MESSAGE)
@@ -273,6 +286,28 @@ def extract(
         return build(page_count=page_count, text=text, text_error=NO_TEXT_LAYER_MESSAGE)
 
     return build(page_count=page_count, text=text[:READ_TEXT_CHARS], text_error=None)
+
+
+def _email_text(data: bytes) -> str:
+    """The headers, the body, then the text of attached PDFs: "Please find our invoice
+    attached" names nothing by itself. Raises EmailUnreadable."""
+    email = emails.parse(data)
+    parts = [emails.header_text(email), emails.body_text(email)]
+    total = sum(len(part) for part in parts)
+    for item in email.attachments:
+        if total >= READ_TEXT_CHARS:
+            break
+        if item.mime_type != PDF_MIME and extension_of(item.name) != ".pdf":
+            continue
+        try:
+            text = _extract_text(PdfReader(io.BytesIO(item.data)), item.name)
+        except Exception as exc:  # noqa: BLE001 - pypdf raises broadly on a damaged file
+            logger.info("Could not read the attached PDF %r: %s", item.name, exc)
+            continue
+        if len(text) >= MIN_MEANINGFUL_TEXT_CHARS:
+            parts.append(f"Attachment {item.name}:\n{text}")
+            total += len(text)
+    return "\n\n".join(part for part in parts if part)[:READ_TEXT_CHARS]
 
 
 def _extract_text(reader: PdfReader, filename: str, *, layout: bool = False) -> str:

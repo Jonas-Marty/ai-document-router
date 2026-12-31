@@ -95,6 +95,26 @@ class UsageSummaryRead(BaseModel):
         return cls.model_validate(summary.to_json()) if summary else None
 
 
+class EmailAttachmentRead(BaseModel):
+    name: str
+    # 0 when the size isn't known: an email attached to a .msg is not a plain file inside it.
+    size_bytes: int
+
+
+class EmailRead(BaseModel):
+    """An email document's content, for the review preview (SPEC 8.3)."""
+
+    subject: str
+    sender: str
+    to: str
+    cc: str
+    sent_at: datetime | None
+    # Untrusted markup, None for a plain-text email. Pictures of its own are data: URLs.
+    html: str | None
+    text: str
+    attachments: list[EmailAttachmentRead]
+
+
 class DocumentRead(BaseModel):
     id: str
     # What the analysis is doing right now, while the poller works on it; else None.

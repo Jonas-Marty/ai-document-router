@@ -10,6 +10,7 @@ import type {
 export const queryKeys = {
   health: ["health"] as const,
   document: (id: string) => ["document", id] as const,
+  documentEmail: (id: string) => ["document", id, "email"] as const,
   similarDocuments: (id: string, readingAt: string | null) =>
     ["document", id, "similar", readingAt] as const,
   similarNames: (id: string, params: SimilarNamesQuery) =>

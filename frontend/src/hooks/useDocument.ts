@@ -36,6 +36,15 @@ export function prefetchDocument(queryClient: QueryClient, id: string) {
   });
 }
 
+/** An email document's content. The file never changes while it is open. */
+export function useDocumentEmail(id: string) {
+  return useQuery({
+    queryKey: queryKeys.documentEmail(id),
+    queryFn: () => apiClient.getDocumentEmail(id),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 /** Documents that read the same as this one. Keyed by when it was analysed, since another
  * reading may find others. */
 export function useSimilarDocuments(document: Document) {

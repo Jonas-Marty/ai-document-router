@@ -9,7 +9,11 @@ import { LoadingState } from "@/components/shared/LoadingState";
 import { Button } from "@/components/ui/button";
 import { documentContentUrl } from "@/hooks/useDocument";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { isEmail } from "@/lib/email";
 import type { FieldMatch, HighlightField } from "@/lib/fieldMatch";
+import { formatSize } from "@/lib/fileSize";
+import { cn } from "@/lib/utils";
+import { EmailPreview } from "./EmailPreview";
 import { scrollToField, useFieldTextRenderer } from "./fieldHighlightLayer";
 import "./pdfWorker";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -33,13 +37,6 @@ export interface DesktopDocumentPaneProps {
 }
 
 const NO_MATCHES: readonly FieldMatch[] = [];
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(0)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
-}
 
 function isPdf(mimeType: string): boolean {
   return mimeType === "application/pdf";
@@ -181,9 +178,11 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
         <div
           ref={containerRef}
           data-active-field={activeField ?? undefined}
-          className="flex-1 overflow-auto bg-muted/20 p-4"
+          className={cn("flex-1 overflow-auto", isEmail(mimeType) ? "min-h-0" : "bg-muted/20 p-4")}
         >
-          {loadError ? (
+          {isEmail(mimeType) ? (
+            <EmailPreview documentId={documentId} />
+          ) : loadError ? (
             <ErrorState message="Couldn't load the file." onRetry={() => setLoadError(false)} />
           ) : isPdf(mimeType) ? (
             <Document
