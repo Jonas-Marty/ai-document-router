@@ -127,6 +127,22 @@ export function effectiveName(
   return values.handWritten ? values.name : assembleName(values.documentDate, values, template);
 }
 
+/** The name without its date: what a transaction created for the document is called, since
+ * the transaction has a date of its own. */
+export function nameWithoutDate(
+  values: ReviewFormValues,
+  template: readonly TemplateField[] = DEFAULT_TEMPLATE,
+): string {
+  if (!values.handWritten) {
+    return assembleName(
+      "",
+      values,
+      template.filter((key) => key !== "date"),
+    );
+  }
+  return values.name.replace(/^\s*\d{4}([.\-_]?)\d{2}\1\d{2}(?!\d)[\s._-]*/, "").trim();
+}
+
 /** The form as a proposal fills it. A proposal from before name fields existed opens
  * hand-written, with its whole name; no proposal opens on empty fields. A document put back
  * for review opens on how it was filed instead -- the folder, and the fields or the

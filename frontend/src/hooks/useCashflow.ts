@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { statementImportUrl } from "@/lib/cashflow";
+import { createdTransaction, statementImportUrl } from "@/lib/cashflow";
 import { apiClient } from "@/services/api/client";
 import { ApiError } from "@/services/api/errors";
 import type {
@@ -10,6 +10,7 @@ import type {
   CashflowLinkResult,
   CashflowSearchQuery,
   CashflowSettingsWrite,
+  CashflowTransaction,
   StatementImportRequest,
   StatementImportResult,
 } from "@/services/api/types";
@@ -82,6 +83,42 @@ export function useCashflowSearch(params: CashflowSearchQuery | null) {
     placeholderData: keepPreviousData,
     retry: false,
   });
+}
+
+/** Hears from Cash-Flow's tab that the transaction this document asked for was saved there,
+ * and looks it up. By its day rather than among the suggestions: its amount or date may have
+ * been changed in Cash-Flow so that it no longer matches. */
+export function useCreatedTransaction(
+  documentId: string,
+  baseUrl: string | null | undefined,
+  onCreated: (transaction: CashflowTransaction) => void,
+) {
+  const queryClient = useQueryClient();
+  const current = useRef(onCreated);
+  current.current = onCreated;
+
+  useEffect(() => {
+    if (!baseUrl) return;
+    let active = true;
+    const listen = async (event: MessageEvent<unknown>) => {
+      const created = createdTransaction(event, baseUrl, documentId);
+      if (!created) return;
+      const day = { from: created.occurredOn, to: created.occurredOn };
+      const found = await apiClient
+        .searchCashflowTransactions(day)
+        .then((rows) => rows.find((row) => row.id === created.id))
+        .catch(() => undefined);
+      if (!active) return;
+      if (found) current.current(found);
+      else toast.error("Saved in Cash-Flow, but couldn't find it from here. Try Search.");
+      queryClient.invalidateQueries({ queryKey: queryKeys.cashflow });
+    };
+    window.addEventListener("message", listen);
+    return () => {
+      active = false;
+      window.removeEventListener("message", listen);
+    };
+  }, [baseUrl, documentId, queryClient]);
 }
 
 /** The accounts a statement can be imported into, and the one its numbers lead to. */

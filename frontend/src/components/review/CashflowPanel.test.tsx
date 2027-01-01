@@ -69,6 +69,7 @@ function Harness({ amount = "79.90", children }: { amount?: string; children?: R
       ...formValuesFor(null),
       documentDate: "2026-10-30",
       sender: "Swisscom",
+      title: "Rechnung Oktober",
       amount,
       currency: "CHF",
     },
@@ -210,6 +211,77 @@ describe("CashflowPanel", () => {
     expect(
       await screen.findByText("No payment of CHF 79.90 since 27.10.2026 yet."),
     ).toBeInTheDocument();
+  });
+
+  it("offers a filled-in new transaction when none matches", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [], preselected_id: null }),
+    );
+    renderPanel();
+    const link = await screen.findByRole("link", { name: "Create in Cash-Flow" });
+    const url = new URL(link.getAttribute("href") ?? "");
+    expect(url.origin + url.pathname).toBe("https://cash.example.com/add");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      type: "expense",
+      amount: "79.90",
+      description: "Swisscom Rechnung Oktober",
+      note: "#swisscom",
+      occurred_on: "2026-10-30",
+      return_to: window.location.origin,
+      return_ref: "doc-1",
+    });
+  });
+
+  it("chooses the transaction Cash-Flow reports as saved, even outside the suggestions", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({ candidates: [], preselected_id: null }),
+    );
+    vi.mocked(apiClient.searchCashflowTransactions).mockResolvedValue([
+      transaction({ id: "t8" }),
+      transaction({ id: "t9", description: "Swisscom Rechnung Oktober", amount: "81.00" }),
+    ]);
+    renderPanel();
+    await screen.findByRole("link", { name: "Create in Cash-Flow" });
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://cash.example.com",
+        data: {
+          type: "cashflow:transaction-created",
+          ref: "doc-1",
+          transaction_id: "t9",
+          occurred_on: "2026-06-01",
+        },
+      }),
+    );
+
+    expect(await screen.findByRole("radio", { name: /Swisscom Rechnung Oktober/ })).toBeChecked();
+    expect(apiClient.searchCashflowTransactions).toHaveBeenCalledWith({
+      from: "2026-06-01",
+      to: "2026-06-01",
+    });
+    expect(screen.getByText("Just created")).toBeInTheDocument();
+    expect(latest?.cashflowTransactionId).toBe("t9");
+    expect(latest?.cashflowDescription).toBe("Swisscom Rechnung Oktober");
+  });
+
+  it("offers it beside close amounts, until one of them is chosen", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(
+      answer({
+        candidates: [{ ...candidate({ amount: "80.15" }), match: "close" }],
+        preselected_id: null,
+      }),
+    );
+    renderPanel();
+    expect(await screen.findByRole("link", { name: "Create in Cash-Flow" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: /SWISSCOM/ }));
+    expect(screen.queryByRole("link", { name: "Create in Cash-Flow" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a new transaction when one matches exactly", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(answer({ preselected_id: null }));
+    renderPanel();
+    expect(await screen.findByText("SWISSCOM (SCHWEIZ) AG")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Create in Cash-Flow" })).not.toBeInTheDocument();
   });
 
   it("shows nothing without Cash-Flow connected", async () => {

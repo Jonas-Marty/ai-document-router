@@ -1457,6 +1457,16 @@ the review suggests the transaction a document belongs to and approve links the 
   match is preselected when `preselect` is on; otherwise "Don't link" is.
 - **Opening.** Each transaction in the panel has a button that opens it in Cash-Flow in a new
   tab (`<base_url>/edit/<id>`) without choosing it.
+- **Creating.** With no exact match and nothing chosen, "Create in Cash-Flow" opens
+  `<base_url>/add` in a new tab, filled in with the amount, the document date, the file name
+  without its date as the description, and the sender as a tag (`#sender` in the note, which is
+  where Cash-Flow keeps tags). Nothing is booked until it is saved there. Saving closes that tab and
+  reports the new transaction to the review (`postMessage`, accepted only from `base_url`'s
+  origin and for the document on screen), which looks it up and chooses it; it is linked on
+  Approve like any other. When the browser cannot do that, returning to the review asks for
+  suggestions again, and the new transaction is listed there.
+- Jumping back needs a Cash-Flow that knows `return_to` and `return_ref`; an older one ignores
+  them and its tab stays open.
 - **Splits.** A split is one entry with the summed amount. Its title names every part with its
   amount, "Milk (9.90), Soap (4.50)", from `split_parts`; a Cash-Flow that does not send them
   shows the one description it gives. The document is attached to the entry's own id, one part.
