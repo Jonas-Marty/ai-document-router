@@ -11,7 +11,9 @@ call per document inside a single job run, while `max_instances=1` blocks the ne
 """
 
 import logging
+import threading
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -40,7 +42,7 @@ from app.services import (
 )
 from app.services import settings as settings_service
 from app.services.documents import QUEUED_STATUSES
-from app.services.errors import AppError, WebDAVConflict
+from app.services.errors import AppError, ValidationError, WebDAVConflict
 from app.services.extraction import ExtractedDocument
 from app.services.paths import is_within, normalize_path
 from app.services.times import to_storage, utc_now
@@ -56,6 +58,15 @@ PARTIAL_SUFFIXES = (".part", ".tmp", ".crdownload", ".filepart")
 
 _scheduler: BackgroundScheduler | None = None
 JOB_ID = "poll_watch_folder"
+
+# A tick and a check someone asked for must not both record the same new file. One per user,
+# so nobody waits for someone else's slow Nextcloud.
+_ingest_locks: dict[str, threading.Lock] = {}
+
+
+def _ingest_lock(user_id: str) -> threading.Lock:
+    # setdefault is atomic, so two threads asking first still share one lock.
+    return _ingest_locks.setdefault(user_id, threading.Lock())
 
 
 def start_scheduler() -> None:
@@ -167,7 +178,8 @@ def _run_for_user(session: Session, user_id: str) -> tuple[int, int, int, int]:
             service = build_service(session, app_settings)
             # Carry the bytes we just read straight into the proposal step, so a document
             # ingested this tick is not downloaded a second time to extract the same text.
-            fresh = ingest(session, service, app_settings)
+            with _ingest_lock(user_id):
+                fresh = ingest(session, service, app_settings)
             ingested = len(fresh)
             # Before proposals, not after: a document we just OCR'd has text for the
             # first time, and the whole point is that its proposal is built from that
@@ -192,6 +204,66 @@ def _run_for_user(session: Session, user_id: str) -> tuple[int, int, int, int]:
             logger.exception("Poller pass failed for one user; carrying on with the rest.")
             return 0, 0, 0, 0
     return ingested, len(ocred), ready, failed
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    found: int
+    gone: int
+    # Files too new to be sure they are complete; a later tick takes them in. Not every
+    # partial one: an abandoned .part file would be announced forever.
+    arriving: int
+
+
+def check_now(session: Session, service: WebDavService, app_settings: AppSettings) -> CheckResult:
+    """Look at the watch folder while the person who asked waits for the answer.
+
+    Not just kick(): that does nothing while a tick is busy analysing, which can take
+    minutes, and it cannot say what was found or that the server did not answer.
+    """
+    watch_folder = app_settings.watch_folder_path
+    if not watch_folder:
+        raise ValidationError("Set a watch folder in Settings first.")
+    user_id = app_settings.user_id
+    # Before the lock, not inside it: what a running tick takes in while this waits is new to
+    # the person who asked, too.
+    before = _queued_ids(session, user_id)
+    with _ingest_lock(user_id):
+        # Raises where ingest would only log, and leaves the listing cached for it.
+        entries = service.list_dir(watch_folder, fresh=True)
+        ingest(session, service, app_settings)
+    after = _queued_ids(session, user_id)
+
+    gone = session.exec(
+        select(Document.id).where(
+            Document.user_id == user_id,
+            col(Document.status) == DocumentStatus.dismissed,
+            col(Document.gone_since).is_not(None),
+        )
+    ).all()
+    known = session.exec(
+        select(Document.webdav_path).where(
+            Document.user_id == user_id, col(Document.gone_since).is_(None)
+        )
+    ).all()
+    arriving = {entry.path for entry in entries if not entry.is_dir and _is_recent(entry)} - set(
+        known
+    )
+    # For the analysis, which would otherwise wait for the end of the interval.
+    kick()
+    return CheckResult(
+        found=len(after - before), gone=len(before.intersection(gone)), arriving=len(arriving)
+    )
+
+
+def _queued_ids(session: Session, user_id: str) -> set[str]:
+    return set(
+        session.exec(
+            select(Document.id).where(
+                Document.user_id == user_id, col(Document.status).in_(QUEUED_STATUSES)
+            )
+        ).all()
+    )
 
 
 def _follow_filed(session: Session, service: WebDavService, user_id: str) -> None:
@@ -352,14 +424,19 @@ def _is_ready(entry: WebDavEntry) -> bool:
         return False
     if entry.name.lower().endswith(PARTIAL_SUFFIXES):
         return False
-    if entry.modified is not None:
-        # entry.modified is guaranteed tz-aware UTC by the webdav service, so this
-        # subtraction is safe; a naive value here would raise TypeError.
-        age = (utc_now() - entry.modified).total_seconds()
-        if age < config.poller_min_file_age_seconds:
-            logger.debug("Skipping %s: only %.1fs old.", entry.path, age)
-            return False
+    if _is_recent(entry):
+        logger.debug("Skipping %s: modified only just now.", entry.path)
+        return False
     return True
+
+
+def _is_recent(entry: WebDavEntry) -> bool:
+    if entry.modified is None:
+        return False
+    # entry.modified is guaranteed tz-aware UTC by the webdav service, so this
+    # subtraction is safe; a naive value here would raise TypeError.
+    age = (utc_now() - entry.modified).total_seconds()
+    return age < config.poller_min_file_age_seconds
 
 
 def _reopen(session: Session, document: Document) -> None:

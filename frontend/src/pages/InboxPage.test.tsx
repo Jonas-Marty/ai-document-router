@@ -21,6 +21,7 @@ vi.mock("@/services/api/client", () => ({
     analyseDocuments: vi.fn(),
     trashDocuments: vi.fn(),
     dismissFormerFolder: vi.fn(),
+    checkWatchFolder: vi.fn(),
     estimateAnalysis: vi.fn(),
     listConfigurations: vi.fn(),
     getEndpointStatuses: vi.fn(),
@@ -491,6 +492,38 @@ describe("InboxPage", () => {
     await waitFor(() => expect(apiClient.retryFailedProposals).toHaveBeenCalled());
     // The server's count: failures beyond the loaded page were retried too.
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("3 proposals"));
+  });
+
+  it.each([
+    [{ found: 2, gone: 0, arriving: 0 }, "Found 2 new documents"],
+    [
+      { found: 0, gone: 1, arriving: 1 },
+      "1 document is no longer in Nextcloud · 1 file is still arriving and will show up in a minute",
+    ],
+    [{ found: 0, gone: 0, arriving: 0 }, "No new documents"],
+  ])("checks Nextcloud from an empty To analyse and says what came of it", async (result, text) => {
+    vi.mocked(apiClient.getInbox).mockResolvedValue(page([]));
+    vi.mocked(apiClient.checkWatchFolder).mockResolvedValue(result);
+    const user = userEvent.setup();
+    renderPage("/?tab=analyse");
+    await screen.findByText("Nothing waiting for analysis.");
+    const loads = vi.mocked(apiClient.getInbox).mock.calls.length;
+
+    await user.click(screen.getByRole("button", { name: "Check Nextcloud" }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(text));
+    expect(vi.mocked(apiClient.getInbox).mock.calls.length).toBeGreaterThan(loads);
+  });
+
+  it("says so when Nextcloud can't be checked", async () => {
+    vi.mocked(apiClient.getInbox).mockResolvedValue(page([]));
+    vi.mocked(apiClient.checkWatchFolder).mockRejectedValue(new Error("offline"));
+    const user = userEvent.setup();
+    renderPage("/");
+
+    await user.click(await screen.findByRole("button", { name: "Check for new documents" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't check Nextcloud."));
   });
 
   it("offers no Retry failed while nothing has failed", async () => {

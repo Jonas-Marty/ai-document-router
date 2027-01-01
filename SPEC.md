@@ -886,6 +886,7 @@ Base path `/api/v1`. JSON in, JSON out.
 |---|---|---|---|
 | GET | `/inbox?group=&q=&sender=&folder=&sort=&offset=0&limit=48` | — | `InboxPage` (6.4b) — one group's cards with every group's count |
 | GET | `/inbox/activity` | — | `{ analysing, queued, waiting, waiting_reason, busy_connections }` — the poller's queue for this user and their connections with a call in flight; reads no WebDAV |
+| POST | `/inbox/check` | — | `{ found, gone, arriving }` — step 1 of the poller's pass for this user, now (6.2) |
 | GET | `/documents/{id}` | — | `Document` |
 | GET | `/documents/{id}/thumbnail` | — | JPEG of the first page, at most 320 px wide, `Cache-Control: private, max-age=86400` |
 | POST | `/documents/analyse` | `{ document_ids, configuration_id? }` | `{ queued: number }` — open documents only, others are left alone; same contract as `/regenerate` |
@@ -1136,6 +1137,16 @@ search changes nothing. `gone_since` is set and `webdav_path` keeps where it las
 - **Scanned before** (7.4a) still lists it, without a link, and says this may be the only copy.
 
 Audit: `document.gone`, `document.returned`.
+
+### 6.2f Checking on request (`POST /inbox/check`)
+
+Runs step 1 of 6.2 and the check for deleted waiting files (6.2e) for the signed-in user within
+the request, past the cached listing, then asks for the next tick so analysis starts. It works
+while a tick is analysing; the two never ingest for the same user at the same time. `found` counts documents new
+in the queue (restored ones too), `gone` those that left it because their file was deleted,
+`arriving` files too recent to take in yet. More than `POLLER_INGEST_BATCH` new files are taken in
+over the next ticks, and not counted. An unreachable Nextcloud answers 503, a
+missing watch folder 422.
 
 ### 6.3 Proposal generation (`services/ai.py`)
 
@@ -1933,10 +1944,15 @@ trash folder …") and offer one action, `Review again`: it reverts (6.4) withou
 `/review/:id` on how it was filed. Not revertible shows it disabled with "Already put back.", or
 "Restore the file in Nextcloud first." when the file is gone (6.2e).
 
+To analyse has a `Check Nextcloud` button at the right of that line, also while the tab is empty.
+It hits `/inbox/check` and a toast says what came of it ("Found 2 new documents", "1 document is
+no longer in Nextcloud", "1 file is still arriving and will show up in a minute", or "No new
+documents").
+
 While any To analyse document has failed, that tab offers `Retry failed` (8.8).
 
 Empty states: To analyse "Nothing waiting for analysis." Ready "Nothing to review. New scans
-appear here automatically." with `Check for new documents`. Done "Nothing filed yet."
+appear here automatically." with `Check for new documents`, which does the same check. Done "Nothing filed yet."
 Trashed "Nothing in the trash." With a search or filter: "No documents match." and a
 `Clear filters` button.
 

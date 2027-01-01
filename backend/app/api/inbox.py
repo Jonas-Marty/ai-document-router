@@ -17,6 +17,7 @@ from app.schemas import (
     AnalyseRequest,
     AnalysisEstimateRead,
     BulkTrashResponse,
+    CheckResponse,
     DismissedResponse,
     DismissFormerRequest,
     DocumentIdsRequest,
@@ -78,6 +79,15 @@ def read_inbox(
 def read_activity(session: SessionDep, app_settings: AppSettingsDep) -> ActivityRead:
     """Polled by the header on every page, so it reads no WebDAV and probes no connection."""
     return ActivityRead.model_validate(inbox.activity(session, app_settings), from_attributes=True)
+
+
+@router.post("/inbox/check")
+def check_watch_folder(
+    session: SessionDep, webdav: WebDavDep, app_settings: AppSettingsDep
+) -> CheckResponse:
+    return CheckResponse.model_validate(
+        poller.check_now(session, webdav, app_settings), from_attributes=True
+    )
 
 
 @router.get("/documents/{document_id}/thumbnail")

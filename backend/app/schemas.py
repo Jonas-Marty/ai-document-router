@@ -334,6 +334,12 @@ class DismissFormerRequest(BaseModel):
     folder: str = Field(min_length=1, max_length=1000)
 
 
+class CheckResponse(BaseModel):
+    found: int
+    gone: int
+    arriving: int
+
+
 class DismissedResponse(BaseModel):
     dismissed: int
 

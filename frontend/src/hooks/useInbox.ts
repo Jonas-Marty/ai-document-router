@@ -64,6 +64,15 @@ export function useTrashDocuments() {
   });
 }
 
+/** SPEC 6.2: looks at the watch folder now instead of at the poller's next pass. */
+export function useCheckWatchFolder() {
+  const invalidate = useInvalidateDocuments();
+  return useMutation({
+    mutationFn: () => apiClient.checkWatchFolder(),
+    onSuccess: invalidate,
+  });
+}
+
 /** SPEC 6.4c: takes a former watch folder's documents out of the queue; files stay put. */
 export function useDismissFormerFolder() {
   const invalidate = useInvalidateDocuments();
