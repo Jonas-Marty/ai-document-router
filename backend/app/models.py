@@ -363,7 +363,7 @@ class AiEndpoint(SQLModel, table=True):
     """One OpenAI-compatible server, named by the person who added it.
 
     Named rather than positional because these are chosen from lists in the UI and quoted
-    back in failure messages: "Couldn't reach Local Ollama" is something you can act on,
+    back in failure messages: "Couldn't reach Workshop PC" is something you can act on,
     where a URL or an id is something you have to go look up first.
     """
 
