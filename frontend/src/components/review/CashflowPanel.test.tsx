@@ -11,6 +11,7 @@ import type {
   CashflowTransaction,
 } from "@/services/api/types";
 import { CashflowPanel } from "./CashflowPanel";
+import { documentWindow, period } from "./CashflowSearch";
 import { formValuesFor, type ReviewFormValues } from "./reviewFormSchema";
 
 vi.mock("@/services/api/client", () => ({
@@ -77,6 +78,7 @@ function Harness({ amount = "79.90", children }: { amount?: string; children?: R
   latest = methods.watch();
   return (
     <FormProvider {...methods}>
+      <input aria-label="Amount" {...methods.register("amount")} />
       <CashflowPanel documentId="doc-1" />
       {children}
     </FormProvider>
@@ -292,16 +294,60 @@ describe("CashflowPanel", () => {
       candidates: [],
       preselected_id: null,
     });
-    const { container } = renderPanel();
+    renderPanel();
     await waitFor(() => expect(apiClient.getCashflowCandidates).toHaveBeenCalled());
-    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    await waitFor(() => expect(screen.queryByText("Link to Cash-Flow")).not.toBeInTheDocument());
   });
 
-  it("asks nothing without an amount", async () => {
-    const { container } = renderPanel("");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+  it("links a transaction found through Search when there is no amount", async () => {
+    vi.mocked(apiClient.searchCashflowTransactions).mockResolvedValue([transaction({ id: "t7" })]);
+    renderPanel("");
+
+    expect(await screen.findByText("No amount to find suggestions by.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Search Cash-Flow" }));
+    await userEvent.click(await screen.findByRole("button", { name: /SWISSCOM/ }));
+
+    // Around the document's date, as the suggestions would be: 3 days before to 45 after,
+    // and the wider period's 90 days each way.
+    expect(apiClient.searchCashflowTransactions).toHaveBeenCalledWith({
+      from: "2026-07-29",
+      to: "2027-03-14",
+    });
+    expect(screen.getByRole("radio", { name: /SWISSCOM/ })).toBeChecked();
+    expect(latest?.cashflowTransactionId).toBe("t7");
+    expect(latest?.cashflowDescription).toBe("SWISSCOM (SCHWEIZ) AG");
     expect(apiClient.getCashflowCandidates).not.toHaveBeenCalled();
-    expect(container).toBeEmptyDOMElement();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Don't link" }));
+    expect(latest?.cashflowTransactionId).toBe("");
+  });
+
+  it("offers no amount filter in Search without an amount", async () => {
+    vi.mocked(apiClient.searchCashflowTransactions).mockResolvedValue([]);
+    renderPanel("");
+    await userEvent.click(await screen.findByRole("button", { name: "Search Cash-Flow" }));
+    expect(await screen.findByText("Nothing found in this period.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Any amount" })).not.toBeInTheDocument();
+  });
+
+  it("drops a chosen suggestion, but not one from Search, when the amount is cleared", async () => {
+    vi.mocked(apiClient.getCashflowCandidates).mockResolvedValue(answer());
+    vi.mocked(apiClient.searchCashflowTransactions).mockResolvedValue([
+      transaction({ id: "t7", description: "Coop Pronto" }),
+    ]);
+    renderPanel();
+    await waitFor(() => expect(latest?.cashflowTransactionId).toBe("t1"));
+    await userEvent.click(screen.getByRole("button", { name: "Search Cash-Flow" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Coop Pronto/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /SWISSCOM/ }));
+    expect(latest?.cashflowTransactionId).toBe("t1");
+
+    await userEvent.clear(screen.getByLabelText("Amount"));
+    await waitFor(() => expect(latest?.cashflowTransactionId).toBe(""));
+    expect(screen.queryByRole("radio", { name: /SWISSCOM/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: /Coop Pronto/ }));
+    expect(latest?.cashflowTransactionId).toBe("t7");
   });
 
   it("shows why Cash-Flow could not be asked, with a way to try again", async () => {
@@ -351,5 +397,21 @@ describe("CashflowPanel", () => {
     for (const amount of screen.getAllByText("Exact amount")) {
       expect(amount).toHaveClass("bg-green-50");
     }
+  });
+});
+
+describe("the period Search covers", () => {
+  const settings = { days_before: 3, days_after: 45 };
+
+  it("starts from the document date, or the due date without one", () => {
+    expect(documentWindow("2026-10-30", "", settings)).toEqual(["2026-10-27", "2026-12-14"]);
+    expect(documentWindow("", "2026-10-30", settings)).toEqual(["2026-10-27", "2026-12-14"]);
+    expect(documentWindow("2026-10-30", "2026-12-31", settings)[1]).toBe("2026-12-31");
+    expect(documentWindow("", "", settings)).toEqual([null, null]);
+  });
+
+  it("never asks for more than the 365 days the backend searches", () => {
+    expect(period("2026-01-01", "2026-11-27", 90)).toEqual(["2025-12-15", "2026-12-14"]);
+    expect(period("2026-01-01", "2027-06-01", 90)).toEqual(["2026-01-01", "2027-01-01"]);
   });
 });

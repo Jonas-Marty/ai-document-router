@@ -9,17 +9,22 @@ import { useCashflowSearch } from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { signedAmount, transactionTitle } from "@/lib/cashflow";
+import { isIsoDate } from "@/lib/dateFormat";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
-import type { CashflowTransaction } from "@/services/api/types";
+import type { CashflowSettings, CashflowTransaction } from "@/services/api/types";
 
 /** How far "Wider period" reaches past the suggestion window, each way. */
 const WIDER_DAYS = 90;
 
+/** The backend refuses a longer period. Mirrors MAX_WINDOW_DAYS. */
+const MAX_DAYS = 365;
+
 export interface CashflowSearchProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  amount: string;
+  /** The document's, offered as a filter; null when it has none. */
+  amount: string | null;
   windowFrom: string | null;
   windowTo: string | null;
   onPick: (transaction: CashflowTransaction) => void;
@@ -64,7 +69,7 @@ function SearchBody({ amount, windowFrom, windowTo, onPick }: CashflowSearchProp
     from,
     to,
     ...(q ? { q } : {}),
-    ...(amountOnly ? { amount } : {}),
+    ...(amount && amountOnly ? { amount } : {}),
   });
 
   return (
@@ -83,9 +88,11 @@ function SearchBody({ amount, windowFrom, windowTo, onPick }: CashflowSearchProp
           <Chip pressed={wider} onClick={() => setWider(!wider)}>
             {format.date(from)} to {format.date(to)}
           </Chip>
-          <Chip pressed={amountOnly} onClick={() => setAmountOnly(!amountOnly)}>
-            {amountOnly ? `Only ${amount}` : "Any amount"}
-          </Chip>
+          {amount && (
+            <Chip pressed={amountOnly} onClick={() => setAmountOnly(!amountOnly)}>
+              {amountOnly ? `Only ${amount}` : "Any amount"}
+            </Chip>
+          )}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto border-t border-border">
@@ -167,16 +174,33 @@ function Chip({
   );
 }
 
-/** The suggestion window, widened by `extraDays` each way; around today when there is none. */
+/** The suggestion window, widened by up to `extraDays` each way; around today when there is
+ * none. Never longer than the backend searches. */
 export function period(
   windowFrom: string | null,
   windowTo: string | null,
   extraDays: number,
 ): [string, string] {
   const today = new Date().toISOString().slice(0, 10);
-  const start = shift(windowFrom ?? today, -extraDays - (windowFrom ? 0 : 30));
-  const end = shift(windowTo ?? today, extraDays);
-  return [start, end];
+  const start = windowFrom ?? shift(today, -30);
+  const end = windowTo ?? today;
+  const span = Math.min((Date.parse(end) - Date.parse(start)) / 86_400_000, MAX_DAYS);
+  const extra = Math.min(extraDays, Math.floor((MAX_DAYS - span) / 2));
+  return [shift(start, -extra), shift(start, span + extra)];
+}
+
+/** The period the backend would suggest from (cashflow.window), for a document without an
+ * amount, which it is not asked about. Nulls without a date to start from. */
+export function documentWindow(
+  documentDate: string,
+  dueDate: string,
+  settings: Pick<CashflowSettings, "days_before" | "days_after"> | undefined,
+): [string | null, string | null] {
+  const due = isIsoDate(dueDate) ? dueDate : null;
+  const anchor = isIsoDate(documentDate) ? documentDate : due;
+  if (!anchor || !settings) return [null, null];
+  const end = shift(anchor, settings.days_after);
+  return [shift(anchor, -settings.days_before), due && due > end ? due : end];
 }
 
 function shift(iso: string, days: number): string {

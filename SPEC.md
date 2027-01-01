@@ -1491,6 +1491,9 @@ the review suggests the transaction a document belongs to and approve links the 
   "close". Ranking: exact first, then a payee linked before for the same sender, then how
   much the description reads like the sender, then nearness in amount and date. A single exact
   match is preselected when `preselect` is on; otherwise "Don't link" is.
+- **No amount.** A document without an amount (a contract, a guarantee) gets no suggestions.
+  The panel stays and offers only Search, over the same window and 90 days more each way; what
+  is picked there is linked on Approve like any other.
 - **Opening.** Each transaction in the panel has a button that opens it in Cash-Flow in a new
   tab (`<base_url>/edit/<id>`) without choosing it.
 - **Creating.** With no exact match and nothing chosen, "Create in Cash-Flow" opens
