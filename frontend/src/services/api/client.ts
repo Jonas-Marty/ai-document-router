@@ -31,6 +31,7 @@ import type {
   CashflowSettings,
   CashflowSettingsWrite,
   CashflowTransaction,
+  CheckResult,
   Configuration,
   ConfigurationPreviewCall,
   ConfigurationStepName,
@@ -98,6 +99,7 @@ export interface ApiClient {
   getThumbnailUrl(id: string): string;
   analyseDocuments(body: AnalyseRequest): Promise<{ queued: number }>;
   trashDocuments(ids: string[]): Promise<BulkTrashResponse>;
+  checkWatchFolder(): Promise<CheckResult>;
   dismissFormerFolder(folder: string): Promise<{ dismissed: number }>;
   estimateAnalysis(ids: string[], configurationId: string): Promise<AnalysisEstimate>;
 
@@ -288,6 +290,10 @@ export class HttpApiClient implements ApiClient {
 
   getActivity(): Promise<Activity> {
     return this.request<Activity>("GET", "/inbox/activity");
+  }
+
+  checkWatchFolder(): Promise<CheckResult> {
+    return this.request<CheckResult>("POST", "/inbox/check");
   }
 
   getThumbnailUrl(id: string): string {

@@ -246,6 +246,15 @@ export interface BulkTrashResponse {
   failed: { id: string; message: string }[];
 }
 
+/** What a check of the watch folder turned up. */
+export interface CheckResult {
+  found: number;
+  /** Waiting documents whose file was deleted in Nextcloud. */
+  gone: number;
+  /** Files possibly still being uploaded, taken in by a later check. */
+  arriving: number;
+}
+
 /** What analysis is doing right now, for the header. */
 export interface Activity {
   analysing: number;

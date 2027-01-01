@@ -6,6 +6,7 @@ What the analysis itself does is in test_analysis.py.
 import io
 import logging
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -29,6 +30,7 @@ from app.models import (
     ProposalStatus,
 )
 from app.services import ai, analysis
+from app.services.errors import NotFoundError
 from app.services.extraction import sha256
 from app.services.times import utc_now
 from app.services.webdav import WebDavEntry
@@ -68,7 +70,7 @@ class FakeService:
     def find_by_ids(self, file_ids: list[str]) -> dict[str, str]:
         return {}
 
-    def list_dir(self, path: str) -> list[WebDavEntry]:
+    def list_dir(self, path: str, *, fresh: bool = False) -> list[WebDavEntry]:
         return self.entries
 
     def read_stream(self, path: str, chunk_size: int = 65536) -> Iterator[bytes]:
@@ -775,3 +777,37 @@ class TestEveryUser:
             (document,) = check.exec(select(Document)).all()
             # Filed under the account whose inbox it came from, not the first one polled.
             assert document.user_id == "works"
+
+
+class TestCheckNow:
+    def test_counts_new_deleted_and_arriving_files(
+        self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        kicked: list[bool] = []
+        monkeypatch.setattr(poller, "kick", lambda: kicked.append(True))
+        service: Any = FakeService([entry("old.pdf")], {"/Test-Inbox/new.pdf": b"other"})
+        poller.check_now(session, service, app_settings)
+
+        def missing(path: str) -> str | None:
+            if not service.exists(path):
+                raise NotFoundError("Not there.")
+            return None
+
+        service.file_id = missing
+        service.entries = [entry("new.pdf"), entry("late.pdf", age_seconds=1)]
+        result = poller.check_now(session, service, app_settings)
+
+        assert result == poller.CheckResult(found=1, gone=1, arriving=1)
+        assert kicked == [True, True]
+
+    def test_waits_for_a_tick_that_is_recording_files(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        service: Any = FakeService([entry("a.pdf")])
+        with ThreadPoolExecutor(1) as pool:
+            with poller._ingest_lock:
+                check = pool.submit(poller.check_now, session, service, app_settings)
+                with pytest.raises(TimeoutError):
+                    check.result(timeout=0.1)
+                assert service.read_paths == []
+            assert check.result(timeout=5).found == 1

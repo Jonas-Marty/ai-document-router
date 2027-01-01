@@ -1,4 +1,4 @@
-import { Loader2, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { Loader2, RefreshCw, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -30,13 +30,14 @@ import { useRetryFailedProposals } from "@/hooks/useDocument";
 import {
   useActivity,
   useAnalyseDocuments,
+  useCheckWatchFolder,
   useInbox,
   useRevertHistoryEntry,
   useTrashDocuments,
 } from "@/hooks/useInbox";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
-import type { Activity, InboxCard, InboxGroup } from "@/services/api/types";
+import type { Activity, CheckResult, InboxCard, InboxGroup } from "@/services/api/types";
 
 const GROUPS: { value: InboxGroup; label: string }[] = [
   { value: "analyse", label: "To analyse" },
@@ -90,6 +91,15 @@ export default function InboxPage() {
   const trash = useTrashDocuments();
   const revert = useRevertHistoryEntry();
   const retryFailed = useRetryFailedProposals();
+  const check = useCheckWatchFolder();
+
+  function runCheck() {
+    if (check.isPending) return;
+    check.mutate(undefined, {
+      onSuccess: (result) => toast.success(checkSummary(result)),
+      onError: (error) => toast.error(errorMessage(error, "Couldn't check Nextcloud.")),
+    });
+  }
 
   function runRetryFailed() {
     retryFailed.mutate(undefined, {
@@ -180,10 +190,22 @@ export default function InboxPage() {
         folders={latest?.folders ?? []}
       />
 
-      {group === "analyse" && latest && latest.total > 0 && (
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {analyseSummary(activity)}
-        </p>
+      {group === "analyse" && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {latest && latest.total > 0 && analyseSummary(activity)}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={check.isPending}
+            onClick={runCheck}
+          >
+            <RefreshCw className={cn(check.isPending && "animate-spin")} aria-hidden="true" />
+            Check Nextcloud
+          </Button>
+        </div>
       )}
 
       {group === "analyse" && latest && !latest.auto_analyse && (
@@ -251,7 +273,7 @@ export default function InboxPage() {
             description={EMPTY[group].description}
             action={
               group === "ready"
-                ? { label: "Check for new documents", onClick: () => inbox.refetch() }
+                ? { label: "Check for new documents", onClick: runCheck }
                 : undefined
             }
           />
@@ -491,6 +513,16 @@ function WaitingBanner({
       ))}
     </p>
   );
+}
+
+function checkSummary({ found, gone, arriving }: CheckResult): string {
+  const parts = [
+    found > 0 && `Found ${plural(found, "new document", "new documents")}`,
+    gone > 0 && `${plural(gone, "document is", "documents are")} no longer in Nextcloud`,
+    arriving > 0 &&
+      `${plural(arriving, "file is", "files are")} still arriving and will show up in a minute`,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : "No new documents";
 }
 
 /** What the To analyse tab is doing, at a glance: the same counts as the header pill, so

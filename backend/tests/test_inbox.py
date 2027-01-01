@@ -61,7 +61,7 @@ class FakeWebDav:
         """Like a server that reports no ids; test_locate.py covers one that does."""
         return None
 
-    def list_dir(self, path: str) -> list[WebDavEntry]:
+    def list_dir(self, path: str, *, fresh: bool = False) -> list[WebDavEntry]:
         if self.list_error is not None:
             raise self.list_error
         return [
@@ -863,6 +863,29 @@ class TestApi:
             app.dependency_overrides.pop(get_webdav, None)
         assert trashed.status_code == 200
         assert set(trashed.json()) == {"trashed", "failed"}
+
+    def test_check_route_answers_with_what_it_found(self, client: TestClient) -> None:
+        fake = FakeWebDav()
+        fake.listings["/Scans"] = ["new.pdf"]
+        app.dependency_overrides[get_webdav] = lambda: fake
+        try:
+            unset = client.post("/api/v1/inbox/check")
+            with Session(db.engine) as session:
+                settings = settings_service.get_settings(session, signed_in_user_id())
+                settings.watch_folder_path = "/Scans"
+                session.add(settings)
+                session.commit()
+            first = client.post("/api/v1/inbox/check")
+            again = client.post("/api/v1/inbox/check")
+            fake.list_error = WebDAVUnreachable("The Nextcloud didn't answer.")
+            failed = client.post("/api/v1/inbox/check")
+        finally:
+            app.dependency_overrides.pop(get_webdav, None)
+
+        assert unset.status_code == 422
+        assert first.json() == {"found": 1, "gone": 0, "arriving": 0}
+        assert again.json() == {"found": 0, "gone": 0, "arriving": 0}
+        assert failed.status_code == 503
 
     def test_former_watch_folders_route(self, client: TestClient) -> None:
         with Session(db.engine) as session:

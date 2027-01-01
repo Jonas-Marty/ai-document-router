@@ -227,11 +227,13 @@ class WebDavService:
 
     # -- reads ----------------------------------------------------------------------
 
-    def list_dir(self, path: str) -> list[WebDavEntry]:
-        """List a directory. Cached for CACHE_TTL_SECONDS, invalidated on writes."""
+    def list_dir(self, path: str, *, fresh: bool = False) -> list[WebDavEntry]:
+        """List a directory. Cached for CACHE_TTL_SECONDS, invalidated on writes.
+
+        `fresh` asks the server even when a cached listing is still valid."""
         normalized = self._check(path)
 
-        cached = self._cache_get(normalized)
+        cached = None if fresh else self._cache_get(normalized)
         if cached is not None:
             return cached
 
