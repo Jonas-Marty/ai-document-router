@@ -809,8 +809,10 @@ class TestCheckNow:
                 check = pool.submit(poller.check_now, session, service, app_settings)
                 with pytest.raises(TimeoutError):
                     check.result(timeout=0.1)
-                assert service.read_paths == []
+                poller.ingest(session, service, app_settings)
+            # Recorded by the tick while the check waited, and still news to the person.
             assert check.result(timeout=5).found == 1
+        assert service.read_paths == ["/Test-Inbox/a.pdf"]
 
     def test_does_not_wait_for_another_users_tick(
         self, session: Session, app_settings: AppSettings

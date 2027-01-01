@@ -230,6 +230,7 @@ class TestCache:
         service.list_dir("/Documents")
         before = len(fake.ls_calls)
         service.list_dir("/Documents", fresh=True)
+        service.list_dir("/Documents")  # served from what the fresh one stored
         assert len(fake.ls_calls) == before + 1
 
     def test_cache_expires_after_the_ttl(

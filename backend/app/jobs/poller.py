@@ -225,6 +225,8 @@ def check_now(session: Session, service: WebDavService, app_settings: AppSetting
     if not watch_folder:
         raise ValidationError("Set a watch folder in Settings first.")
     user_id = app_settings.user_id
+    # Before the lock, not inside it: what a running tick takes in while this waits is new to
+    # the person who asked, too.
     before = _queued_ids(session, user_id)
     with _ingest_lock(user_id):
         # Raises where ingest would only log, and leaves the listing cached for it.

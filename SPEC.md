@@ -1144,7 +1144,8 @@ Runs step 1 of 6.2 and the check for deleted waiting files (6.2e) for the signed
 the request, past the cached listing, then asks for the next tick so analysis starts. It works
 while a tick is analysing; the two never ingest for the same user at the same time. `found` counts documents new
 in the queue (restored ones too), `gone` those that left it because their file was deleted,
-`arriving` files too recent to take in yet. An unreachable Nextcloud answers 503, a
+`arriving` files too recent to take in yet. More than `POLLER_INGEST_BATCH` new files are taken in
+over the next ticks, and not counted. An unreachable Nextcloud answers 503, a
 missing watch folder 422.
 
 ### 6.3 Proposal generation (`services/ai.py`)
