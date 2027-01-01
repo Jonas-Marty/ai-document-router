@@ -30,7 +30,7 @@ import type {
   CashflowCandidatesQuery,
   CashflowTransaction,
 } from "@/services/api/types";
-import { CashflowSearch } from "./CashflowSearch";
+import { CashflowSearch, documentWindow } from "./CashflowSearch";
 import { nameWithoutDate, parseAmount, type ReviewFormValues } from "./reviewFormSchema";
 
 /** The amount and due date the analysis read. Shown only with Cash-Flow connected: they feed
@@ -92,7 +92,7 @@ export function PaymentFields() {
 }
 
 /** What the suggestions are asked with: the form as it stands, so a corrected amount or date
- * asks again. Null without a usable amount, which hides the panel. */
+ * asks again. Null without a usable amount: there is then nothing to match by, only Search. */
 function useCandidatesQuery(): CashflowCandidatesQuery | null {
   const { watch } = useFormContext<ReviewFormValues>();
   const amount = parseAmount(watch("amount"));
@@ -114,7 +114,9 @@ function useCandidatesQuery(): CashflowCandidatesQuery | null {
 }
 
 /** Pick the Cash-Flow transaction this document belongs to; Approve then links it. Matching
- * is the backend's: an exact amount inside a date window, the description only ranks. */
+ * is the backend's: an exact amount inside a date window, the description only ranks. Without
+ * an amount nothing is suggested and the transaction is found through Search. Rendered only
+ * with Cash-Flow connected. */
 export function CashflowPanel({
   documentId,
   template,
@@ -126,7 +128,8 @@ export function CashflowPanel({
   const format = useDateFormat();
   const params = useCandidatesQuery();
   const candidates = useCashflowCandidates(documentId, params);
-  const baseUrl = useCashflowSettings().data?.base_url;
+  const settings = useCashflowSettings().data;
+  const baseUrl = settings?.base_url;
   const chosen = watch("cashflowTransactionId");
   const sender = watch("sender").trim();
   // Until the person picks, the panel follows the backend's preselection; afterwards their
@@ -137,7 +140,8 @@ export function CashflowPanel({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
-  const data = candidates.data;
+  // Without params the query still holds the last amount's list as a placeholder.
+  const data = params ? candidates.data : undefined;
   const listed = useMemo(() => {
     const rows: { transaction: CashflowTransaction; candidate: CashflowCandidate | null }[] = (
       data?.candidates ?? []
@@ -172,17 +176,16 @@ export function CashflowPanel({
     }
   }, [data, touched]);
 
-  // Without an amount the panel is gone, and so must be anything it had chosen: Approve
+  // Without an amount the suggestions are gone, and so must be one that was chosen: Approve
   // should never link to a transaction the person can no longer see.
   // biome-ignore lint/correctness/useExhaustiveDependencies: setValue is stable (RHF)
   useEffect(() => {
-    if (params !== null || picked !== null) return;
+    if (params !== null || (picked !== null && picked.id === chosen)) return;
     setValue("cashflowTransactionId", "");
     setValue("cashflowDescription", "");
-  }, [params, picked]);
+  }, [params, picked, chosen]);
 
-  if (params === null) return null;
-  if (candidates.isPending) {
+  if (params && candidates.isPending) {
     return (
       <section aria-label="Link to Cash-Flow" className="space-y-2 rounded-lg border p-4">
         <p className="text-sm font-semibold">Link to Cash-Flow</p>
@@ -190,7 +193,7 @@ export function CashflowPanel({
       </section>
     );
   }
-  if (candidates.isError) {
+  if (params && candidates.isError) {
     return (
       <section aria-label="Link to Cash-Flow" className="space-y-2 rounded-lg border p-4">
         <p className="text-sm font-semibold">Link to Cash-Flow</p>
@@ -210,27 +213,30 @@ export function CashflowPanel({
       </section>
     );
   }
-  if (!data?.connected) return null;
+  if (params && !data?.connected) return null;
 
-  const money = `${params.currency ?? ""} ${params.amount}`.trim();
-  const since = data.window_from ? format.date(data.window_from) : null;
+  const values = watch();
+  const [windowFrom, windowTo] = data
+    ? [data.window_from, data.window_to]
+    : documentWindow(values.documentDate, values.dueDate, settings);
+  const money = params ? `${params.currency ?? ""} ${params.amount}`.trim() : "";
+  const since = windowFrom ? format.date(windowFrom) : null;
   const span =
-    data.window_from && data.window_to
-      ? `${format.date(data.window_from)} to ${format.date(data.window_to)}`
-      : null;
-  const exactCount = data.candidates.filter((c) => c.match === "exact").length;
-  const summary =
-    exactCount > 1
+    windowFrom && windowTo ? `${format.date(windowFrom)} to ${format.date(windowTo)}` : null;
+  const suggestions = data?.candidates ?? [];
+  const exactCount = suggestions.filter((c) => c.match === "exact").length;
+  const summary = !params
+    ? "No amount to find suggestions by."
+    : exactCount > 1
       ? `${exactCount} payments of ${money}`
-      : data.candidates.length > 0 && exactCount === 0
+      : suggestions.length > 0 && exactCount === 0
         ? `${money} · no exact match`
         : [money, span].filter(Boolean).join(" · ");
 
   // Close amounts may be listed and still all be other payments, so only an exact match, or
   // one picked from Search, makes a new transaction pointless.
-  const values = watch();
   const createUrl =
-    baseUrl && exactCount === 0 && chosen === ""
+    params && baseUrl && exactCount === 0 && chosen === ""
       ? newTransactionUrl(
           baseUrl,
           {
@@ -245,7 +251,12 @@ export function CashflowPanel({
 
   return (
     <section aria-labelledby="cashflow-title" className="rounded-lg border border-border">
-      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2 px-4 pt-3",
+          !params && listed.length === 0 ? "pb-3" : "pb-1",
+        )}
+      >
         <div className="min-w-0">
           <p id="cashflow-title" className="text-sm font-semibold">
             Link to Cash-Flow
@@ -260,14 +271,17 @@ export function CashflowPanel({
           onClick={() => setSearchOpen(true)}
         >
           <Search aria-hidden="true" />
-          <span className="hidden sm:inline">Search</span>
+          {/* Spelled out on a phone too when it is the only way to a transaction. */}
+          <span className={cn(params && "hidden sm:inline")}>Search</span>
         </Button>
       </div>
       {listed.length === 0 ? (
-        <p className="px-4 pt-1 pb-4 text-sm text-muted-foreground">
-          No payment of {money}
-          {since ? ` since ${since}` : ""} yet.
-        </p>
+        params && (
+          <p className="px-4 pt-1 pb-4 text-sm text-muted-foreground">
+            No payment of {money}
+            {since ? ` since ${since}` : ""} yet.
+          </p>
+        )
       ) : (
         <div role="radiogroup" aria-labelledby="cashflow-title" className="flex flex-col p-2">
           {listed.map(({ transaction, candidate }) => (
@@ -323,9 +337,9 @@ export function CashflowPanel({
       <CashflowSearch
         open={searchOpen}
         onOpenChange={setSearchOpen}
-        amount={params.amount}
-        windowFrom={data.window_from}
-        windowTo={data.window_to}
+        amount={params?.amount ?? null}
+        windowFrom={windowFrom}
+        windowTo={windowTo}
         onPick={(transaction) => {
           setPicked(transaction);
           choose(transaction);
