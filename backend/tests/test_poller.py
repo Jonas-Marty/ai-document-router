@@ -794,7 +794,7 @@ class TestCheckNow:
             return None
 
         service.file_id = missing
-        service.entries = [entry("new.pdf"), entry("late.pdf", age_seconds=1)]
+        service.entries = [entry("new.pdf"), entry("late.pdf", age_seconds=1), entry("left.part")]
         result = poller.check_now(session, service, app_settings)
 
         assert result == poller.CheckResult(found=1, gone=1, arriving=1)

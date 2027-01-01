@@ -204,7 +204,8 @@ def _run_for_user(session: Session, user_id: str) -> tuple[int, int, int, int]:
 class CheckResult:
     found: int
     gone: int
-    # Files too new to be sure they are complete; a later tick takes them in.
+    # Files too new to be sure they are complete; a later tick takes them in. Not every
+    # partial one: an abandoned .part file would be announced forever.
     arriving: int
 
 
@@ -237,7 +238,7 @@ def check_now(session: Session, service: WebDavService, app_settings: AppSetting
             Document.user_id == user_id, col(Document.gone_since).is_(None)
         )
     ).all()
-    arriving = {entry.path for entry in entries if not entry.is_dir and not _is_ready(entry)} - set(
+    arriving = {entry.path for entry in entries if not entry.is_dir and _is_recent(entry)} - set(
         known
     )
     # For the analysis, which would otherwise wait for the end of the interval.
@@ -415,14 +416,19 @@ def _is_ready(entry: WebDavEntry) -> bool:
         return False
     if entry.name.lower().endswith(PARTIAL_SUFFIXES):
         return False
-    if entry.modified is not None:
-        # entry.modified is guaranteed tz-aware UTC by the webdav service, so this
-        # subtraction is safe; a naive value here would raise TypeError.
-        age = (utc_now() - entry.modified).total_seconds()
-        if age < config.poller_min_file_age_seconds:
-            logger.debug("Skipping %s: only %.1fs old.", entry.path, age)
-            return False
+    if _is_recent(entry):
+        logger.debug("Skipping %s: modified only just now.", entry.path)
+        return False
     return True
+
+
+def _is_recent(entry: WebDavEntry) -> bool:
+    if entry.modified is None:
+        return False
+    # entry.modified is guaranteed tz-aware UTC by the webdav service, so this
+    # subtraction is safe; a naive value here would raise TypeError.
+    age = (utc_now() - entry.modified).total_seconds()
+    return age < config.poller_min_file_age_seconds
 
 
 def _reopen(session: Session, document: Document) -> None:
