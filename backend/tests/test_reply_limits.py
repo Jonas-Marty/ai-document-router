@@ -212,7 +212,19 @@ class TestRaise:
             ).one()
         assert event.details["changed"] == {"filing_max_tokens": {"from": 2048, "to": 8192}}
 
-    @pytest.mark.parametrize("max_tokens", [255, 32_769])
+    def test_a_limit_past_the_window_is_kept(self, client: TestClient) -> None:
+        # Replies are shrunk to the window when sent, so the setting need not fit it.
+        configuration = create(client, connection(client, context_limit=16_384))
+
+        response = client.post(
+            f"{BASE}/{configuration['id']}/output-limit",
+            json={"step": "filing", "max_tokens": 65_536},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["filing"]["max_tokens"] == 65_536
+
+    @pytest.mark.parametrize("max_tokens", [255, 2_000_001])
     def test_out_of_range_is_refused(self, client: TestClient, max_tokens: int) -> None:
         configuration = create(client, connection(client))
 
