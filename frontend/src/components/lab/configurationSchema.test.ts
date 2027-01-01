@@ -134,6 +134,18 @@ describe("configurationFormSchema", () => {
     expect(configurationFormSchema.safeParse(values).success).toBe(false);
   });
 
+  it.each([
+    ["65536", true],
+    ["2000000", true],
+    ["2000001", false],
+    ["255", false],
+  ])("output limit %s: valid is %s", (value, expected) => {
+    const values = valid();
+    values.filing.max_tokens = value;
+
+    expect(configurationFormSchema.safeParse(values).success).toBe(expected);
+  });
+
   it("rejects a blank name", () => {
     expect(configurationFormSchema.safeParse({ ...valid(), name: "  " }).success).toBe(false);
   });

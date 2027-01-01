@@ -193,6 +193,17 @@ class TestCreate:
 
         assert client.post(BASE, json=body(local, filing=filing)).status_code == 422
 
+    def test_accepts_an_output_limit_as_large_as_current_models_allow(
+        self, client: TestClient
+    ) -> None:
+        local = endpoint(client)
+        filing = {"endpoint_id": local, "model_name": "m", "temperature": 0, "max_tokens": 262_144}
+
+        response = client.post(BASE, json=body(local, filing=filing))
+
+        assert response.status_code == 201, response.text
+        assert response.json()["filing"]["max_tokens"] == 262_144
+
     def test_rejects_a_duplicate_name(self, client: TestClient) -> None:
         local = endpoint(client)
         create(client, local, "Daily")

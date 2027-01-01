@@ -15,7 +15,7 @@ export const MAX_PROMPT_CHARS = 20_000;
 export const MAX_INSTRUCTIONS_CHARS = 2000;
 export const RANGES = {
   temperature: [0, 2],
-  max_tokens: [256, 32_768],
+  max_tokens: [256, 2_000_000],
   max_examples: [0, 20],
   max_folders: [10, 1000],
   max_text_chars: [1000, 30_000],
