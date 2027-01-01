@@ -41,7 +41,9 @@ MAX_NAME_CHARS = 80
 MAX_PROMPT_CHARS = 20_000
 MAX_INSTRUCTIONS_CHARS = 2000
 TEMPERATURE_RANGE = (0.0, 2.0)
-MAX_TOKENS_RANGE = (256, 32_768)
+# Models differ too much for a tighter ceiling, and ai.reply_budget already shrinks a reply to
+# the connection's window; the upper end only catches typos, like the context limit's own.
+MAX_TOKENS_RANGE = (256, connections.MAX_CONTEXT_LIMIT)
 MAX_EXAMPLES_RANGE = (0, 20)
 MAX_FOLDERS_RANGE = (10, 1000)
 MAX_TEXT_CHARS_RANGE = (1000, 30_000)
