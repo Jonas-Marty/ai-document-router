@@ -333,7 +333,8 @@ def revert(
     folder = app_settings.watch_folder_path or entry.source_folder_path
     destination = normalize_path(f"{folder}/{entry.original_filename}")
 
-    if not webdav.exists(current):
+    # Gone counts even when something is at the path: that file belongs to another document.
+    if document.gone_since is not None or not webdav.exists(current):
         # Not switched off: the document is marked gone, which is what stops the UI offering
         # this, and a file restored in Nextcloud can be put back again.
         raise NotRevertible("That file isn't where it was filed any more, so it can't be put back.")

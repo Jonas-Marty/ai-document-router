@@ -653,6 +653,21 @@ class TestDeletedAfterFiling:
         with pytest.raises(WebDAVConflict, match="a different one"):
             locate.read(session, cloud, old)  # type: ignore[arg-type]
 
+    def test_undo_never_takes_the_file_of_the_document_that_has_its_name_now(
+        self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
+    ) -> None:
+        """Even with the same contents, which is otherwise proof that it is the same file."""
+        old, (_, body) = self.gone(session, cloud)
+        document = add(session, cloud, f"{WATCH}/a.pdf")
+        cloud.files[f"{WATCH}/a.pdf"] = (document.file_id or "", body)
+        approve(session, cloud, app_settings, document, "Bill")
+
+        with pytest.raises(NotRevertible):
+            router.revert(session, cloud, OWNER, entry_of(session, old).id, actor=ACTOR)  # type: ignore[arg-type]
+
+        assert set(cloud.files) == {f"{ROOT}/Bill.pdf"}
+        assert old.status is DocumentStatus.moved
+
     def test_its_name_is_free_before_the_poller_noticed(
         self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings
     ) -> None:
