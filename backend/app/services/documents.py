@@ -225,6 +225,7 @@ def same_file_as(session: Session, document: Document) -> SameFileRead | None:
         status=earlier.status,
         path=earlier.webdav_path,
         discovered_at=earlier.discovered_at,
+        gone=earlier.gone_since is not None,
     )
 
 

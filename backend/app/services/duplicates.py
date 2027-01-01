@@ -272,6 +272,7 @@ def _describe(session: Session, document: Document) -> SimilarDocumentRead:
         status=document.status,
         discovered_at=document.discovered_at,
         filed_at=filed_at,
+        gone=document.gone_since is not None,
     )
 
 
@@ -312,6 +313,7 @@ def find_by_name(
             select(Document.webdav_path).where(
                 Document.user_id == document.user_id,
                 col(Document.webdav_path).in_(candidates),
+                col(Document.gone_since).is_(None),
                 col(Document.reading_id).is_not(None),
             )
         )

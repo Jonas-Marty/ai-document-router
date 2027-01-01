@@ -42,6 +42,7 @@ const baseDocument: Document = {
   page_count: 1,
   scanned_at: "2026-05-18T10:00:00Z",
   status: "pending",
+  gone: false,
   skip_count: 0,
   proposal_status: "ready",
   analysis_stage: null,
@@ -327,6 +328,7 @@ describe("ReviewForm", () => {
             id: "doc-0",
             original_filename: "scan-old.pdf",
             status: "moved",
+            gone: false,
             path: "/Documents/Bank/2026-11 Statement.pdf",
             discovered_at: "2026-12-04T08:00:00Z",
           },
@@ -353,6 +355,7 @@ describe("ReviewForm", () => {
         status: "moved",
         discovered_at: "2026-01-20T08:00:00Z",
         filed_at: "2026-01-21T08:00:00Z",
+        gone: false,
       },
     ]);
     render(
@@ -366,11 +369,40 @@ describe("ReviewForm", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("warns that a re-scan may be the only copy when the filed one was deleted", async () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    vi.mocked(apiClient.getSimilarDocuments).mockResolvedValueOnce([
+      {
+        id: "doc-0",
+        path: "/Documents/Bank/2026.01.18 TopCard.pdf",
+        status: "moved",
+        discovered_at: "2026-01-20T08:00:00Z",
+        filed_at: "2026-01-21T08:00:00Z",
+        gone: true,
+      },
+    ]);
+    render(
+      <Harness document={{ ...baseDocument, reading: { label: "Tesseract", text: "Text" } }} />,
+    );
+
+    expect(await screen.findByText(/this may be your only copy/)).toBeInTheDocument();
+    expect(screen.getByText("No longer in Nextcloud, last in /Documents/Bank")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /TopCard/ })).not.toBeInTheDocument();
+  });
+
   it("says when only the name of a file in the folder matches", async () => {
     vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
     vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
     vi.mocked(apiClient.getSimilarNames).mockResolvedValueOnce([
-      { id: null, path: "/Bank/old.pdf", status: null, discovered_at: null, filed_at: null },
+      {
+        id: null,
+        path: "/Bank/old.pdf",
+        status: null,
+        discovered_at: null,
+        filed_at: null,
+        gone: false,
+      },
     ]);
     render(<Harness document={fieldDocument} />);
 

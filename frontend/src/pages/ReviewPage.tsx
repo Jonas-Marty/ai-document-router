@@ -124,7 +124,16 @@ export default function ReviewPage() {
           />
         ) : (
           <EmptyState
-            title="This document has already been filed or trashed."
+            title={
+              document.data?.gone
+                ? "This file is no longer in Nextcloud."
+                : "This document has already been filed or trashed."
+            }
+            description={
+              document.data?.gone && document.data.status === "dismissed"
+                ? "It left the inbox. Restore the file and it comes back."
+                : undefined
+            }
             action={
               firstId
                 ? { label: "Review the next one", onClick: () => review.show(firstId) }

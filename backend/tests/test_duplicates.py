@@ -232,6 +232,7 @@ class TestSimilarEndpoint:
                 "status": "moved",
                 "discovered_at": "2026-01-20T08:00:00+00:00",
                 "filed_at": "2026-01-21T00:00:00+00:00",
+                "gone": False,
             }
         ]
 

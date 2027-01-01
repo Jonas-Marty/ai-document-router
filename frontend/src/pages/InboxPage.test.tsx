@@ -53,6 +53,7 @@ function card(id: string, overrides: Partial<InboxCard> = {}): InboxCard {
     error: null,
     history_entry_id: null,
     revertible: false,
+    gone: false,
     processed_at: null,
     ...overrides,
   };
@@ -203,6 +204,18 @@ describe("InboxPage", () => {
     expect(within(grid).getByRole("button", { name: "Review again" })).toBeEnabled();
     expect(within(grid).queryByRole("button", { name: "Revert" })).not.toBeInTheDocument();
     expect(within(grid).getByText(/Filed in/)).toHaveTextContent("Filed in /Finance/WIR Bank/2026");
+  });
+
+  it("marks a Done card whose file was deleted in Nextcloud", async () => {
+    vi.mocked(apiClient.getInbox).mockResolvedValue(
+      page([card("f1", { history_entry_id: "h1", folder: "/Finance", gone: true })]),
+    );
+    renderPage("/?tab=done");
+
+    const grid = await screen.findByRole("list", { name: "Done" });
+    expect(within(grid).getByText("No longer in Nextcloud")).toBeInTheDocument();
+    expect(within(grid).getByText(/Last in/)).toHaveTextContent("Last in /Finance");
+    expect(within(grid).getByRole("button", { name: "Review again" })).toBeDisabled();
   });
 
   it("opens Done sorted by when each was approved, and shows that time", async () => {

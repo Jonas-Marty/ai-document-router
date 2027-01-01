@@ -15,7 +15,8 @@ import time
 from datetime import UTC, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from sqlmodel import Session, select
+from sqlalchemy import ColumnElement, and_, or_
+from sqlmodel import Session, col, select
 
 from app import db, log
 from app.config import settings as config
@@ -239,9 +240,13 @@ def ingest(
             continue
         known = session.exec(
             select(Document).where(
-                Document.user_id == app_settings.user_id, Document.webdav_path == entry.path
+                Document.user_id == app_settings.user_id,
+                Document.webdav_path == entry.path,
+                col(Document.gone_since).is_(None),
             )
         ).first()
+        if known is not None and _was_replaced(session, service, known, entry):
+            known = None
         if known is not None:
             if known.status is DocumentStatus.dismissed:
                 _reopen(session, known)
@@ -270,24 +275,66 @@ def ingest(
         if recorded is not None:
             document, document_text = recorded
             extracted[document.id] = document_text
+    try:
+        locate.check_waiting(
+            session, service, app_settings.user_id, {entry.path for entry in entries}
+        )
+    except AppError as exc:
+        session.rollback()
+        logger.warning("Couldn't check for deleted scans: %s", exc.message)
     return extracted
+
+
+def _was_replaced(
+    session: Session, service: WebDavService, known: Document, entry: WebDavEntry
+) -> bool:
+    """Whether a waiting scan was deleted and a different one now has its name.
+
+    Its size gives it away without a request per file and tick.
+    """
+    if known.status not in QUEUED_STATUSES or entry.size_bytes in (None, known.file_size_bytes):
+        return False
+    try:
+        locate.follow(session, service, known)
+    except AppError as exc:
+        logger.debug("%s changed size: %s", entry.path, exc.message)
+        return known.gone_since is not None
+    if known.gone_since is not None or known.webdav_path != entry.path:
+        return True
+    # Edited in place. Without the new size, every later tick would ask again.
+    known.file_size_bytes = entry.size_bytes
+    session.add(known)
+    session.commit()
+    return False
 
 
 def _follow_queued(
     session: Session, service: WebDavService, user_id: str, file_id: str, path: str
 ) -> bool:
-    """Whether a file at a new path is one already waiting, renamed or moved in Nextcloud."""
+    """Whether a file at a new path is one already known: waiting, and renamed or moved in
+    Nextcloud, or deleted while it waited and now restored."""
     waiting = session.exec(
         select(Document).where(
             Document.user_id == user_id,
             Document.file_id == file_id,
-            Document.status.in_(QUEUED_STATUSES),  # type: ignore[attr-defined]
+            _waiting_or_gone(),
         )
     ).first()
     if waiting is None:
         return False
     _relocate(session, service, waiting, path)
     return True
+
+
+def _waiting_or_gone() -> ColumnElement[bool]:
+    """Open documents, and those that left the queue only because their file was deleted."""
+    return or_(
+        col(Document.status).in_(QUEUED_STATUSES),
+        and_(
+            col(Document.status) == DocumentStatus.dismissed,
+            col(Document.gone_since).is_not(None),
+        ),
+    )
 
 
 def _relocate(session: Session, service: WebDavService, document: Document, path: str) -> None:
@@ -357,19 +404,23 @@ def _record(
         (
             document
             for document in session.exec(
-                select(Document).where(
+                select(Document)
+                .where(
                     Document.user_id == user_id,
                     Document.content_hash == extracted.content_hash,
-                    Document.status.in_(QUEUED_STATUSES),  # type: ignore[attr-defined]
+                    _waiting_or_gone(),
                 )
+                # One still waiting is the better match.
+                .order_by(col(Document.gone_since).is_not(None))
             ).all()
-            if is_within(watched, parent_of(normalize_path(document.webdav_path)))
+            if document.gone_since is not None
+            or is_within(watched, parent_of(normalize_path(document.webdav_path)))
         ),
         None,
     )
     if duplicate is not None:
-        if _is_gone(service, duplicate.webdav_path):
-            # Not a second copy but the same scan under a new name, with no id to say so.
+        if duplicate.gone_since is not None or _is_gone(service, duplicate.webdav_path):
+            # Not a second copy but the same scan, renamed or uploaded again.
             duplicate.file_id = file_id
             _relocate(session, service, duplicate, entry.path)
             return None

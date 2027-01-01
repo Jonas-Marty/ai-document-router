@@ -29,6 +29,7 @@ from app.services.documents import get_document, proposal_fields
 from app.services.errors import (
     AppError,
     FilenameCollision,
+    NotFoundError,
     NotRevertible,
     ValidationError,
     WebDAVConflict,
@@ -39,6 +40,8 @@ from app.services.times import to_storage, utc_now
 from app.services.webdav import WebDavService, parent_of
 
 logger = logging.getLogger(__name__)
+
+GONE_FROM_INBOX = "This file is no longer in Nextcloud, so it left the inbox."
 
 
 def approve(
@@ -85,7 +88,7 @@ def approve(
     if watch_folder and is_within(normalize_path(watch_folder), folder):
         raise ValidationError("Can't file into the watch folder; it would be picked up again.")
 
-    locate.follow(session, webdav, document)
+    _follow_queued(session, webdav, document)
     extension = extension_of(document.original_filename)
     destination = normalize_path(f"{folder}/{stem}{extension}")
     source = normalize_path(document.webdav_path)
@@ -105,8 +108,8 @@ def approve(
         session, webdav, app_settings.user_id, destination, other_than=document.id
     ):
         raise FilenameCollision(
-            f"Another document was already filed as '{stem}{extension}' in {folder}, though its "
-            "file is gone. Choose a different name."
+            f"Another document is still recorded as '{stem}{extension}' in {folder}, and its file "
+            "couldn't be looked up. Choose a different name."
         )
 
     try:
@@ -250,7 +253,7 @@ def trash(
     if not app_settings.trash_folder_path:
         raise ValidationError("No trash folder is configured yet — set one in Settings.")
 
-    locate.follow(session, webdav, document)
+    _follow_queued(session, webdav, document)
     folder = normalize_path(app_settings.trash_folder_path)
     source = normalize_path(document.webdav_path)
     source_folder = parent_of(source)
@@ -330,23 +333,15 @@ def revert(
     folder = app_settings.watch_folder_path or entry.source_folder_path
     destination = normalize_path(f"{folder}/{entry.original_filename}")
 
-    if not webdav.exists(current):
-        # SPEC 6.4: flip revertible off so the UI stops offering an action that cannot work.
-        entry.revertible = False
-        session.add(entry)
-        session.commit()
+    # Gone counts even when something is at the path: that file belongs to another document.
+    if document.gone_since is not None or not webdav.exists(current):
+        # Not switched off: the document is marked gone, which is what stops the UI offering
+        # this, and a file restored in Nextcloud can be put back again.
         raise NotRevertible("That file isn't where it was filed any more, so it can't be put back.")
 
     # webdav_path is unique per owner. A different document already sitting at the original
     # path would otherwise surface as an IntegrityError 500 instead of a readable conflict.
-    clash = session.exec(
-        select(Document).where(
-            Document.user_id == user_id,
-            Document.webdav_path == destination,
-            Document.id != document.id,
-        )
-    ).first()
-    if clash is not None:
+    if locate.is_claimed(session, webdav, user_id, destination, other_than=document.id):
         raise NotRevertible(
             f"Another document is already tracked at {destination}, so this can't be put back."
         )
@@ -385,8 +380,16 @@ def revert(
 def _require_queued(session: Session, user_id: str, document_id: str) -> Document:
     document = get_document(session, user_id, document_id)
     if document.status not in (DocumentStatus.pending, DocumentStatus.skipped):
+        if document.gone_since is not None:
+            raise NotFoundError(GONE_FROM_INBOX)
         raise ValidationError("That document has already been filed.")
     return document
+
+
+def _follow_queued(session: Session, webdav: WebDavService, document: Document) -> None:
+    locate.follow(session, webdav, document)
+    if document.gone_since is not None:
+        raise NotFoundError(GONE_FROM_INBOX)
 
 
 def _split_extension(filename: str) -> tuple[str, str]:

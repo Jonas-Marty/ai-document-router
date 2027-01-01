@@ -119,7 +119,8 @@ ai-document-router/
 |---|---|---|
 | `id` | str (uuid4) | PK |
 | `user_id` | FK user.id | owner — the account whose Nextcloud it came from |
-| `webdav_path` | str | current absolute path; unique per `user_id` |
+| `webdav_path` | str | current absolute path, or the last one when `gone_since` is set; unique per `user_id` among documents that are not gone |
+| `gone_since` | datetime \| null | when its file was found deleted outside the app (6.2e) |
 | `original_filename` | str | as scanned |
 | `mime_type` | str | |
 | `file_size_bytes` | int | |
@@ -1075,11 +1076,11 @@ moved outside the app. The new path is recorded, never written: nothing on WebDA
   taken in as a new scan), or one at a path recorded for another document is not followed;
   acting on it answers 409 and says so.
 - When the id leads nowhere and another file is at the path, it is taken for the document only
-  if its contents are the same (restored or uploaded again). Otherwise acting on it answers 409
-  and touches nothing.
+  if its contents are the same (restored or uploaded again). Otherwise the document is gone
+  (6.2e), and acting on it answers 409 and touches nothing.
 - A path that is free on the server but recorded for another document is given up when that
-  document's file was renamed. When its file is gone, approve answers 409 `filename_collision`
-  before moving anything, and trash adds its timestamp.
+  document's file was renamed or deleted. When that cannot be told, approve answers 409
+  `filename_collision` before moving anything, and trash adds its timestamp.
 
 Audit: `document.relocated`. A server that reports no ids behaves as before, apart from the
 same-bytes rule for waiting scans.
@@ -1116,6 +1117,25 @@ names, then the body, then the text of attached PDFs, up to the usual limit. The
 is "Email text". The body is the plain-text part, or the HTML one's words when they are more than
 twice as long. The attachments stay inside the email: filing moves the one file. An email is
 never offered for import as a statement (6.4e). No OCR, no thumbnail.
+
+### 6.2e Files deleted in Nextcloud (`services/locate.py`)
+
+A file counts as gone only when nothing is at its path and the search for its id answers with
+nothing (without a stored id: when nothing is at its path). An unreachable server or a failed
+search changes nothing. `gone_since` is set and `webdav_path` keeps where it last was.
+
+- **Waiting.** Each poller pass checks the open documents that are not in the watch folder's
+  listing. One that is gone also becomes `dismissed`, so it is in no Inbox group. It returns as
+  `pending`, proposal kept, when its file is in the watch folder again: by id (restored from
+  Nextcloud's trash) or by the same bytes (uploaded again, under any name). A waiting scan whose
+  size changed is checked too: when a different file took its name, that file is a new document.
+- **Filed or trashed.** The sweep (6.2b) marks it. It stays in Done or Trashed as a record, with
+  "No longer in Nextcloud" and "Last in …", and `Review again` disabled. Restoring the file
+  clears the mark within a sweep.
+- **Its name is free.** A path is unique per user only among documents that are not gone.
+- **Scanned before** (7.4a) still lists it, without a link, and says this may be the only copy.
+
+Audit: `document.gone`, `document.returned`.
 
 ### 6.3 Proposal generation (`services/ai.py`)
 
@@ -1393,8 +1413,9 @@ trash, suffix with a timestamp rather than failing. Files are never deleted.
 is set), where it waits for a new decision; never over a file already there (409
 `not_revertible`, nothing changed). Set the document back to `status=pending`,
 `skip_count=0`, keep its existing proposal, and set `history_entry.revertible=false`. A file
-renamed or moved since is found by its id first (6.2b). If it cannot be found, return 409 `not_revertible` and flip
-`revertible` to false so the UI stops offering it.
+renamed or moved since is found by its id first (6.2b). If it cannot be found, return 409
+`not_revertible`; the document is then marked gone (6.2e), which stops the UI offering it until
+the file is restored.
 
 ### 6.4b Inbox (`services/inbox.py`)
 
@@ -1906,8 +1927,8 @@ Trash confirms with the count. Results come back as a toast; the selection clear
 `filed`, offered as "Newest approved" / "Newest trashed" only there), and their cards show that
 time instead of the upload time. Their cards say where the file is ("Filed in …" / "In the
 trash folder …") and offer one action, `Review again`: it reverts (6.4) without asking and opens
-`/review/:id` on how it was filed. Not revertible shows it disabled with "Already put back, or
-the file has moved since."
+`/review/:id` on how it was filed. Not revertible shows it disabled with "Already put back.", or
+"Restore the file in Nextcloud first." when the file is gone (6.2e).
 
 While any To analyse document has failed, that tab offers `Retry failed` (8.8).
 

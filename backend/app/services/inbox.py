@@ -130,6 +130,8 @@ class Card:
     error: str | None = None
     history_entry_id: str | None = None
     revertible: bool = False
+    # Its file was deleted in Nextcloud; `folder` is where it last was (SPEC 6.2e).
+    gone: bool = False
     processed_at: datetime | None = None
     # For the folder check, not sent: the proposal's account and whether it had fields.
     account: str | None = None
@@ -360,7 +362,8 @@ def _cards(session: Session, user_id: str, group: Group, found: Sequence[Documen
                 if group is Group.analyse
                 else None,
                 history_entry_id=entry.id if entry else None,
-                revertible=entry.revertible if entry else False,
+                revertible=entry.revertible and document.gone_since is None if entry else False,
+                gone=document.gone_since is not None,
                 processed_at=entry.processed_at if entry else None,
                 account=proposal.account if proposal else None,
                 has_fields=has_fields,
