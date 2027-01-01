@@ -18,17 +18,29 @@ from app.schemas import (
     AIProposalRead,
     DocumentRead,
     DocumentReadingRead,
+    EmailAttachmentRead,
+    EmailRead,
     LastFiledRead,
     NameFieldsBody,
     PaymentRead,
     SameFileRead,
     StatementRead,
 )
-from app.services import ai, audit, configurations, naming, progress, searchable
+from app.services import (
+    ai,
+    audit,
+    configurations,
+    emails,
+    locate,
+    naming,
+    progress,
+    searchable,
+)
 from app.services.audit import Actor
-from app.services.errors import NotFoundError
+from app.services.errors import NotFoundError, ValidationError
 from app.services.extraction import extension_of
-from app.services.times import to_storage, utc_now
+from app.services.times import to_storage, to_utc_aware, utc_now
+from app.services.webdav import WebDavService
 
 QUEUED_STATUSES = (DocumentStatus.pending, DocumentStatus.skipped)
 
@@ -52,6 +64,30 @@ def searchable_copy(document: Document) -> bytes | None:
     if document.ocr_status is not OcrStatus.ready:
         return None
     return searchable.load(document.content_hash)
+
+
+def read_email(session: Session, webdav: WebDavService, document: Document) -> EmailRead:
+    """What the review preview shows of an email. Its HTML is as untrusted as when it was
+    sent: the browser puts it in a frame that runs nothing and loads nothing."""
+    if not emails.is_email(document.mime_type):
+        raise NotFoundError("This document isn't an email.")
+    try:
+        email = emails.parse(b"".join(locate.read(session, webdav, document)))
+    except emails.EmailUnreadable as exc:
+        raise ValidationError(str(exc)) from exc
+    return EmailRead(
+        subject=email.subject,
+        sender=email.sender,
+        to=email.to,
+        cc=email.cc,
+        sent_at=to_utc_aware(email.sent_at) if email.sent_at else None,
+        html=emails.html_with_images(email) or None,
+        text=email.text,
+        attachments=[
+            EmailAttachmentRead(name=item.name, size_bytes=len(item.data))
+            for item in emails.listed_attachments(email)
+        ],
+    )
 
 
 def proposal_fields(proposal: Proposal) -> dict[str, str | None] | None:
@@ -199,9 +235,13 @@ def to_read_schema(session: Session, document: Document) -> DocumentRead:
         if document.configuration_id
         else None
     )
+    proposal = read_proposal(session, document.id)
+    if proposal is not None and emails.is_email(document.mime_type):
+        # Cash-Flow is given the filed file, and it reads statements, not mails that bring one.
+        proposal.statement = None
     return DocumentRead.from_models(
         document,
-        read_proposal(session, document.id),
+        proposal,
         progress.stage_of(document.id),
         reading=DocumentReadingRead(label=reading.label, text=reading.text) if reading else None,
         configuration_name=picked.name if picked and picked.user_id == document.user_id else None,

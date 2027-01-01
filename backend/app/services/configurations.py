@@ -459,10 +459,15 @@ class Plan:
     max_folders: int
     max_text_chars: int
 
-    def reading_setup(self, *, searchable: bool) -> ReadingSetup:
-        """`searchable`: a searchable copy exists, so the text layer reads the OCR text."""
+    def reading_setup(self, *, searchable: bool, email: bool = False) -> ReadingSetup:
+        """`searchable`: a searchable copy exists, so the text layer reads the OCR text.
+        `email`: it has no pages to look at, so its own text is read whatever the method."""
+        if email:
+            parts: dict[str, object] = {"method": "email"}
+            digest = hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+            return ReadingSetup(key=digest, method=ReadingMethod.text_layer, label="Email text")
         if self.reading_method == ReadingMethod.text_layer:
-            parts: dict[str, object] = {"method": "text_layer", "searchable": searchable}
+            parts = {"method": "text_layer", "searchable": searchable}
             label = "Text layer"
             if self.reading_layout:
                 # Only when set, so the readings stored before the option keep their key.

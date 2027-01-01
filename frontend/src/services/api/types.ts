@@ -48,6 +48,24 @@ export interface AIProposal {
   system_prompt: string;
 }
 
+export interface EmailAttachment {
+  name: string;
+  size_bytes: number; // 0 when unknown
+}
+
+/** An email document's content, for the preview. */
+export interface EmailContent {
+  subject: string;
+  sender: string;
+  to: string;
+  cc: string;
+  sent_at: string | null;
+  // Untrusted markup: only ever shown through EmailPreview's sandboxed frame.
+  html: string | null;
+  text: string;
+  attachments: EmailAttachment[];
+}
+
 export interface Document {
   id: string;
   analysis_stage: string | null; // what the analysis is doing right now, while it runs

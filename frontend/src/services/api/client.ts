@@ -40,6 +40,7 @@ import type {
   CreateFolderRequest,
   Credentials,
   Document,
+  EmailContent,
   EndpointStatus,
   FolderContext,
   FolderNode,
@@ -81,6 +82,7 @@ export interface ApiClient {
   /** Not a fetch: the content endpoint streams bytes, so this just builds the URL for a
    * viewer (react-pdf, <img>) to load directly. */
   getDocumentContentUrl(id: string): string;
+  getDocumentEmail(id: string): Promise<EmailContent>;
   getSimilarDocuments(id: string): Promise<SimilarDocument[]>;
   getSimilarNames(id: string, params: SimilarNamesQuery): Promise<SimilarDocument[]>;
   getFileUrl(path: string): string;
@@ -217,6 +219,10 @@ export class HttpApiClient implements ApiClient {
 
   getDocumentContentUrl(id: string): string {
     return `${API_BASE}/documents/${encodeURIComponent(id)}/content`;
+  }
+
+  getDocumentEmail(id: string): Promise<EmailContent> {
+    return this.request<EmailContent>("GET", `/documents/${encodeURIComponent(id)}/email`);
   }
 
   approveDocument(id: string, body: ApproveRequest): Promise<RoutedResponse> {
