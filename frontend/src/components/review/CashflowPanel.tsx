@@ -1,4 +1,4 @@
-import { ExternalLink, Search } from "lucide-react";
+import { ExternalLink, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { DateInput } from "@/components/shared/DateInput";
@@ -6,11 +6,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCashflowCandidates, useCashflowSettings } from "@/hooks/useCashflow";
+import {
+  useCashflowCandidates,
+  useCashflowSettings,
+  useCreatedTransaction,
+} from "@/hooks/useCashflow";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { isDistant, signedAmount, timing, transactionTitle, transactionUrl } from "@/lib/cashflow";
+import {
+  isDistant,
+  newTransactionUrl,
+  signedAmount,
+  timing,
+  transactionTitle,
+  transactionUrl,
+} from "@/lib/cashflow";
 import { isIsoDate } from "@/lib/dateFormat";
+import type { TemplateField } from "@/lib/naming";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/errors";
 import type {
@@ -19,7 +31,7 @@ import type {
   CashflowTransaction,
 } from "@/services/api/types";
 import { CashflowSearch } from "./CashflowSearch";
-import { parseAmount, type ReviewFormValues } from "./reviewFormSchema";
+import { nameWithoutDate, parseAmount, type ReviewFormValues } from "./reviewFormSchema";
 
 /** The amount and due date the analysis read. Shown only with Cash-Flow connected: they feed
  * its suggestions and are never part of the name. */
@@ -103,7 +115,13 @@ function useCandidatesQuery(): CashflowCandidatesQuery | null {
 
 /** Pick the Cash-Flow transaction this document belongs to; Approve then links it. Matching
  * is the backend's: an exact amount inside a date window, the description only ranks. */
-export function CashflowPanel({ documentId }: { documentId: string }) {
+export function CashflowPanel({
+  documentId,
+  template,
+}: {
+  documentId: string;
+  template?: readonly TemplateField[];
+}) {
   const { watch, setValue } = useFormContext<ReviewFormValues>();
   const format = useDateFormat();
   const params = useCandidatesQuery();
@@ -116,6 +134,7 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
   const [touched, setTouched] = useState(false);
   // A transaction found through Search, kept in the list once picked.
   const [picked, setPicked] = useState<CashflowTransaction | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
   const data = candidates.data;
@@ -135,6 +154,13 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
     setValue("cashflowTransactionId", transaction?.id ?? "", options);
     setValue("cashflowDescription", transaction?.description ?? "", options);
   }
+
+  // Chosen like one from Search: linking still waits for Approve.
+  useCreatedTransaction(documentId, baseUrl, (transaction) => {
+    setCreatedId(transaction.id);
+    setPicked(transaction);
+    choose(transaction);
+  });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: setValue is stable (RHF)
   useEffect(() => {
@@ -200,6 +226,23 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
         ? `${money} · no exact match`
         : [money, span].filter(Boolean).join(" · ");
 
+  // Close amounts may be listed and still all be other payments, so only an exact match, or
+  // one picked from Search, makes a new transaction pointless.
+  const values = watch();
+  const createUrl =
+    baseUrl && exactCount === 0 && chosen === ""
+      ? newTransactionUrl(
+          baseUrl,
+          {
+            amount: params.amount,
+            description: nameWithoutDate(values, template),
+            sender,
+            documentDate: isIsoDate(values.documentDate) ? values.documentDate : null,
+          },
+          { origin: window.location.origin, documentId },
+        )
+      : null;
+
   return (
     <section aria-labelledby="cashflow-title" className="rounded-lg border border-border">
       <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
@@ -232,6 +275,7 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
               key={transaction.id}
               transaction={transaction}
               candidate={candidate}
+              created={transaction.id === createdId}
               sender={sender}
               url={baseUrl ? transactionUrl(baseUrl, transaction.id) : null}
               checked={chosen === transaction.id}
@@ -255,6 +299,27 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
           </label>
         </div>
       )}
+      {createUrl && (
+        <div className="px-4 pb-4">
+          <Button asChild variant="outline" className="min-h-11 w-full sm:min-h-9 sm:w-auto">
+            {/* Opened by script: Cash-Flow's tab then keeps its opener, which it reports the
+                saved transaction to, and is allowed to close itself. Without the script it is
+                a plain link, and the suggestions find the transaction on the way back. */}
+            <a
+              href={createUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => {
+                if (window.open(createUrl, "_blank")) event.preventDefault();
+              }}
+            >
+              <Plus aria-hidden="true" />
+              Create in Cash-Flow
+              <ExternalLink className="text-muted-foreground" aria-hidden="true" />
+            </a>
+          </Button>
+        </div>
+      )}
       <CashflowSearch
         open={searchOpen}
         onOpenChange={setSearchOpen}
@@ -274,6 +339,7 @@ export function CashflowPanel({ documentId }: { documentId: string }) {
 function TransactionOption({
   transaction,
   candidate,
+  created,
   sender,
   url,
   checked,
@@ -281,6 +347,7 @@ function TransactionOption({
 }: {
   transaction: CashflowTransaction;
   candidate: CashflowCandidate | null;
+  created: boolean;
   sender: string;
   url: string | null;
   checked: boolean;
@@ -312,7 +379,12 @@ function TransactionOption({
               .filter(Boolean)
               .join(" · ")}
           </span>
-          <TransactionNotes candidate={candidate} transaction={transaction} sender={sender} />
+          <TransactionNotes
+            candidate={candidate}
+            created={created}
+            transaction={transaction}
+            sender={sender}
+          />
         </span>
       </label>
       {/* Beside the label, not in it: looking a transaction up must not also choose it. */}
@@ -367,19 +439,22 @@ function MatchBadge({ candidate }: { candidate: CashflowCandidate }) {
 
 function TransactionNotes({
   candidate,
+  created,
   transaction,
   sender,
 }: {
   candidate: CashflowCandidate | null;
+  created: boolean;
   transaction: CashflowTransaction;
   sender: string;
 }) {
   const notes: { text: string; tone: Tone }[] = [];
+  if (created) notes.push({ text: "Just created", tone: "plain" });
   if (candidate) {
     if (candidate.linked_before && sender) {
       notes.push({ text: `Linked to ${sender} before`, tone: "plain" });
     }
-  } else {
+  } else if (!created) {
     notes.push({ text: "Picked from search", tone: "plain" });
   }
   if (transaction.attachment_count > 0) {

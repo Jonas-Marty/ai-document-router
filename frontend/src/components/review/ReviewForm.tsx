@@ -580,7 +580,7 @@ export function ReviewForm({
       </div>
 
       {cashflowConnected && <StatementPanel document={document} />}
-      {cashflowConnected && <CashflowPanel documentId={document.id} />}
+      {cashflowConnected && <CashflowPanel documentId={document.id} template={template} />}
 
       {producedBy}
       <ExtractedText document={document} />
