@@ -547,7 +547,7 @@ export interface ConfigurationStep {
   system_prompt: string | null;
   instructions: string | null;
   temperature: number; // 0-2
-  max_tokens: number; // 256-32768
+  max_tokens: number; // 256-2000000
   thinking: AiThinking;
 }
 

@@ -253,7 +253,7 @@ step (6.3a). Any number per user; exactly one is the default once any exists.
 | `reading_system_prompt` | str \| null, ≤ 20,000 — null = the built-in prompt |
 | `reading_instructions` | str \| null, ≤ 2000 — added to the request under the instructions heading |
 | `reading_temperature` | float 0–2, default 0.1 |
-| `reading_max_tokens` | int 256–32,768, default 4096 — per page batch |
+| `reading_max_tokens` | int 256–2,000,000, default 4096 — per page batch |
 | `reading_thinking` | `default` \| `off` \| `low` \| `medium` \| `high` (6.3b) |
 | `filing_endpoint_id` / `filing_model_name` | FK ai_endpoint.id / str — required on save; null only on a configuration migrated from an empty chain |
 | `filing_strategy` | `one_call` \| `two_calls` (6.3) |
@@ -261,7 +261,7 @@ step (6.3a). Any number per user; exactly one is the default once any exists.
 | `folder_system_prompt` | str \| null — null = built-in; the folder prompt, used only with `two_calls` |
 | `filing_instructions` | str \| null, ≤ 2000 |
 | `filing_temperature` | float 0–2, default 0.1 |
-| `filing_max_tokens` | int 256–32,768, default 2048 |
+| `filing_max_tokens` | int 256–2,000,000, default 2048 |
 | `filing_thinking` | as `reading_thinking` |
 | `max_examples` | int 0–20, default 8 — example filenames in the filing prompt |
 | `max_folders` | int 10–1000, default 250 — folders listed in the filing prompt |
@@ -1379,7 +1379,10 @@ suggests a raise: the largest of 4,096, 8,192, 16,384 and 32,768 that is no more
 context limit minus the typical prompt, offered only when at least 5 calls were measured, at
 least one ran out, the connection has a context limit, and the suggestion is above the current
 limit. `POST /configurations/{id}/output-limit` (`{step, max_tokens}`) sets that one value,
-within the configuration's 256–32,768 range, and is audited as a configuration edit.
+within the configuration's 256–2,000,000 range, and is audited as a configuration edit.
+The top of that range only catches typos: it is the largest context limit a connection can
+have, not a statement about any model. A limit past the connection's window is saved as it is
+and shrunk when sent (6.3b); without a context limit it is sent unchanged.
 
 Each connection card in Settings lists its steps under "How long a reply may be, per step":
 the configuration (linking to it in the Lab), step, model and output limit, and a bar whose
@@ -1745,7 +1748,7 @@ A **hand-written name** replaces the fields: approve sends `final_name` instead 
   tokens; `json_mode` is one of the four values in 4.1.
 - A configuration needs a name (≤ 80, unique per user), a filing connection that exists and
   a non-blank model; a `vision` reading needs the same for reading. Temperatures 0–2, output
-  limits 256–32,768, `max_examples` 0–20, `max_folders` 10–1000, `max_text_chars`
+  limits 256–2,000,000, `max_examples` 0–20, `max_folders` 10–1000, `max_text_chars`
   1000–30,000, system prompts ≤ 20,000 characters and not blank (blank means built-in, saved
   as null), instructions ≤ 2000. Every field error names the step.
 - Filing rules ≤ 4000 characters, blank saved as null. A sender's short name is 1–80

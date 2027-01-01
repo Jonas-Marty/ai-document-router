@@ -210,7 +210,7 @@ export function StepParameters({
           id={`${step}-max-tokens`}
           label="Output limit (tokens)"
           error={errors?.max_tokens}
-          help="A reply that reaches it is cut off and fails."
+          help="A reply that reaches it is cut off and fails. Some providers refuse more than the model's own maximum."
         >
           <Input
             id={`${step}-max-tokens`}

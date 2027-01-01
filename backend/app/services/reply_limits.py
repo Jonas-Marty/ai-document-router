@@ -32,6 +32,8 @@ PROMPT_PERCENTILE = 0.9
 RECENT = timedelta(days=7)
 # Round numbers people recognise. The suggestion is a ceiling against a model thinking in
 # circles, not a target, so it stops at the largest step that fits rather than at "all".
+# The last step is not the highest limit allowed: the model's own maximum is unknown here, so
+# going past it is left to the person.
 SUGGESTION_STEPS = (4096, 8192, 16_384, 32_768)
 
 # What the usage table calls each step's calls.
