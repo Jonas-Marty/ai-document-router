@@ -223,7 +223,7 @@ export function StepParameters({
         <Field
           id={`${step}-thinking`}
           label="Thinking"
-          help="Off asks Ollama to skip thinking where the model allows it."
+          help="Sent to the server as reasoning_effort. Model default sends nothing. Some models can't turn thinking off."
         >
           <Controller
             control={control}

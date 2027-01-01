@@ -1337,9 +1337,9 @@ The fields call, the one-call request and the folder call all get the same secti
 
 Every model call sends `temperature` and `max_tokens` from its configuration step (defaults:
 filing 0.1 and 2048 tokens, reading 0.1 and 4096 tokens per page batch). The step's
-`thinking` setting sends `reasoning_effort`: `off` as `"none"` (Ollama turns thinking off for
-models that can), `low`/`medium`/`high` as themselves, `default` not at all. A server that
-refuses the parameter fails the call with its own reason.
+`thinking` setting sends `reasoning_effort`: `off` as `"none"` (Ollama, vLLM, llama.cpp
+and Strata turn thinking off for models that can), `low`/`medium`/`high` as themselves, `default` not
+at all. A server that refuses the parameter fails the call with its own reason.
 A reply that stopped at the output limit (`finish_reason: "length"`) is a readable failure,
 never parsed as if it were complete: for filing a rejected proposal, for reading a failed
 analysis. The reason names the setting to raise and where it lives — "Output limit" in the
@@ -1351,7 +1351,8 @@ thinking and offers turning thinking down as well.
 OpenAI-compatible servers cannot be told a context size per request, and Ollama silently cuts
 a prompt that does not fit, from the start, where the instructions sit. So each endpoint
 carries the `context_limit` its server is configured with (for Ollama,
-`OLLAMA_CONTEXT_LENGTH` or a Modelfile's `num_ctx`), and before sending, the backend estimates
+`OLLAMA_CONTEXT_LENGTH` or a Modelfile's `num_ctx`; for Strata, the context
+chosen at launch), and before sending, the backend estimates
 the prompt: a character count divided by 3 for the system prompt and message, plus a fixed
 1600 tokens per page image. The estimate errs high on purpose. When the estimate plus a
 minimum reply (filing 512, reading 1024 tokens, or the step's output limit if that is lower)
@@ -1975,8 +1976,8 @@ to keep the current key" — the key is never returned, so blank can only mean "
 Each form has a `Test connection` button that lists the endpoint's `/models` using the URL
 currently *typed*, not the one saved, since finding out the URL is wrong is the point; a saved
 endpoint's stored key is used when the key field is blank. Below the key and timeout: context
-limit (tokens, optional; helper text says to enter what the server is set to, and that for
-Ollama that is `OLLAMA_CONTEXT_LENGTH`, 4096 by default on GPUs under 24 GB), JSON mode
+limit (tokens, optional; helper text says to enter the context size the server runs the model with,
+naming no particular server), JSON mode
 (Automatic, JSON schema, JSON object, None), a currency (CHF, EUR, USD, GBP) for the prices, and a list of prices per model: each row a model
 name (suggested from the models a connection test listed), input and output price per million
 tokens (either may be blank, not both), and a remove button. The list row shows the context
@@ -2131,8 +2132,9 @@ unsaved-changes guard, in sections:
 - **Prompt and parameters**, per model step: the system prompt as a monospace textarea showing
   the built-in text until edited, with `Use the built-in prompt` to go back (saved as null);
   instructions with a `n / 2000` counter; temperature; output limit (tokens); thinking
-  (Model default, Off, Low, Medium, High) with helper text that `Off` asks Ollama to skip
-  thinking where the model allows it. With two calls, filing shows both the fields prompt and
+  (Model default, Off, Low, Medium, High) with helper text that it is sent as
+  `reasoning_effort` and that some models cannot turn thinking off. With two calls,
+  filing shows both the fields prompt and
   the folder prompt.
 - **Context.** Examples, folders listed, document text (characters), each with its
   default named in the helper text.

@@ -392,7 +392,7 @@ function EndpointForm({ endpoint, onDone }: { endpoint?: AiEndpoint; onDone: () 
         <Input
           id={urlId}
           className="font-mono"
-          placeholder="http://192.168.1.50:11434/v1"
+          placeholder="http://192.168.1.50:8080/v1"
           aria-invalid={!!errors.base_url}
           {...register("base_url")}
         />
@@ -455,10 +455,10 @@ function EndpointForm({ endpoint, onDone }: { endpoint?: AiEndpoint; onDone: () 
           <p className="text-sm text-destructive">{errors.context_limit.message}</p>
         ) : (
           <p id={`${contextId}-help`} className="text-sm text-muted-foreground">
-            Enter what the server is set to; this app cannot ask it. For Ollama that is
-            OLLAMA_CONTEXT_LENGTH, 4096 by default on GPUs under 24 GB. A prompt that won't fit is
-            not sent, rather than cut off silently. Leave blank to send without checking. How long a
-            reply may be is each configuration step's output limit, under Lab → Configurations.
+            Enter the context size your AI server runs the model with, which is often less than the
+            model's maximum. A prompt that won't fit is not sent, because some servers cut it off
+            silently. Leave blank to send without checking. How long a reply may be is each
+            configuration step's output limit, under Lab → Configurations.
           </p>
         )}
       </div>

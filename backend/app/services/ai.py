@@ -224,8 +224,8 @@ class TaskParameters:
             payload["reasoning_effort"] = effort
 
 
-# Ollama's OpenAI-compatible API maps reasoning_effort "none" to think=false for models that
-# can switch thinking off; hosted APIs take the levels as they are.
+# "none" turns thinking off on Ollama, vLLM, llama.cpp and Strata alike, for models that can
+# switch it off; the levels are passed as they are.
 _REASONING_EFFORT = {
     AiThinking.off: "none",
     AiThinking.low: "low",
