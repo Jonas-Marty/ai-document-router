@@ -209,6 +209,28 @@ class TestInbox:
         assert session.exec(select(Document)).one().file_id == file_id
 
     @pytest.mark.parametrize("with_id", [True, False])
+    def test_a_scan_edited_in_place_is_looked_at_once(
+        self,
+        session: Session,
+        cloud: FakeNextcloud,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+        with_id: bool,
+    ) -> None:
+        path = f"{WATCH}/a.pdf"
+        document = add(session, cloud, path, with_id=with_id)
+        cloud.files[path] = (cloud.files[path][0], b"edited, and longer than it was before")
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+        asked: list[str] = []
+        monkeypatch.setattr(cloud, "file_id", lambda path: asked.append(path))
+
+        poller.ingest(session, cloud, app_settings)  # type: ignore[arg-type]
+
+        assert asked == []
+        assert document.status is DocumentStatus.pending
+        assert session.exec(select(Document)).one().file_size_bytes == len(cloud.files[path][1])
+
+    @pytest.mark.parametrize("with_id", [True, False])
     def test_a_renamed_scan_stays_the_same_document(
         self, session: Session, cloud: FakeNextcloud, app_settings: AppSettings, with_id: bool
     ) -> None:

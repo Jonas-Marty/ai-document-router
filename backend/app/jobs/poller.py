@@ -298,7 +298,14 @@ def _was_replaced(
         locate.follow(session, service, known)
     except AppError as exc:
         logger.debug("%s changed size: %s", entry.path, exc.message)
-    return known.gone_since is not None or known.webdav_path != entry.path
+        return known.gone_since is not None
+    if known.gone_since is not None or known.webdav_path != entry.path:
+        return True
+    # Edited in place. Without the new size, every later tick would ask again.
+    known.file_size_bytes = entry.size_bytes
+    session.add(known)
+    session.commit()
+    return False
 
 
 def _follow_queued(
