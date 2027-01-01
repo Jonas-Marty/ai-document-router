@@ -10,6 +10,7 @@ import type {
 export const queryKeys = {
   health: ["health"] as const,
   document: (id: string) => ["document", id] as const,
+  documentEmail: (id: string) => ["document", id, "email"] as const,
   similarDocuments: (id: string, readingAt: string | null) =>
     ["document", id, "similar", readingAt] as const,
   similarNames: (id: string, params: SimilarNamesQuery) =>
@@ -43,6 +44,9 @@ export const queryKeys = {
   cashflowAccounts: ["cashflow", "accounts"] as const,
   cashflowCandidates: (documentId: string, params: CashflowCandidatesQuery) =>
     ["cashflow", "candidates", documentId, params] as const,
+  // With the analysis time: a fresh reading may find other numbers.
+  statementAccounts: (documentId: string, analysedAt: string | null) =>
+    ["cashflow", "statement", documentId, analysedAt] as const,
   cashflowSearch: (params: CashflowSearchQuery) => ["cashflow", "search", params] as const,
   aiEndpoints: ["ai", "endpoints"] as const,
   endpointStatuses: ["ai", "endpoints", "status"] as const,

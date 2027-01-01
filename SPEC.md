@@ -120,7 +120,7 @@ ai-document-router/
 | `id` | str (uuid4) | PK |
 | `user_id` | FK user.id | owner — the account whose Nextcloud it came from |
 | `webdav_path` | str | current absolute path, or the last one when `gone_since` is set; unique per `user_id` among documents that are not gone |
-| `gone_since` | datetime \| null | when its file was found deleted outside the app (6.2d) |
+| `gone_since` | datetime \| null | when its file was found deleted outside the app (6.2e) |
 | `original_filename` | str | as scanned |
 | `mime_type` | str | |
 | `file_size_bytes` | int | |
@@ -892,10 +892,11 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/documents/trash` | `{ document_ids }` | `{ trashed: number, failed: [{ id, message }] }` — one at a time, a failure does not stop the rest |
 | POST | `/documents/dismiss-former` | `{ folder }` | `{ dismissed: number }` — the open documents waiting in that former watch folder (6.4c) |
 | POST | `/documents/estimate` | `{ document_ids, configuration_id }` | `AnalysisEstimate` (6.4b) |
-| GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime |
+| GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime; an email comes as a download |
+| GET | `/documents/{id}/email` | — | `{ subject, sender, to, cc, sent_at, html, text, attachments: [{ name, size_bytes }] }` — a `.eml` or `.msg` for the preview; `html` is untrusted and null for a plain-text email. 404 for any other document, 422 when it can't be read |
 | GET | `/documents/{id}/similar` | — | `SimilarDocument[]` — other documents that read the same (6.2c) |
 | GET | `/documents/{id}/similar-names?folder_path=..&name=..&sender=..` | — | `SimilarDocument[]` with `id` null — files in that folder with a similar name (6.2c) |
-| POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4); optional `cashflow_transaction_id` (+ `cashflow_description`) links the filed document to that Cash-Flow transaction (6.4d) | `{ document, history_entry, cashflow_link }` — `cashflow_link` is null unless linking was asked; a failed link is `{ status: "failed", message }`, never a failed approve |
+| POST | `/documents/{id}/approve` | `{ final_folder_path, document_date, name_fields, remember_sender?, remember_account? }` or `{ final_folder_path, document_date, final_name }` — exactly one of the two; with fields the backend assembles the name and `document_date` is required; the remember flags (default false) apply only with fields (6.4); optional `cashflow_transaction_id` (+ `cashflow_description`) links the filed document to that Cash-Flow transaction (6.4d); optional `statement_import: { account_id, numbers }` imports it as a statement (6.4e) | `{ document, history_entry, cashflow_link, statement_import }` — the last two are null unless asked for; a failure in either is `{ status: "failed", message }`, never a failed approve |
 | POST | `/documents/{id}/skip` | — | `{ document }` |
 | POST | `/documents/{id}/trash` | — | `{ document, history_entry }` |
 | POST | `/documents/retry-failed` | — | `{ retried: number }` — every failed proposal of an open document goes back to `pending` |
@@ -966,6 +967,8 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/cashflow/transactions?from=&to=&q=&amount=` | — | `{ transactions }` — search for the review's Search sheet |
 | GET | `/documents/{id}/cashflow/candidates?amount=&currency=&document_date=&due_date=&sender=` | — | `{ connected, window_from, window_to, candidates: [{ transaction, match, days_from_document, linked_before }], preselected_id }` (6.4d) |
 | POST | `/documents/{id}/cashflow/link` | `{ transaction_id, description? }` | `{ status: "linked", transaction_id }` — Retry after a failed link; only a filed document |
+| GET | `/documents/{id}/cashflow/statement` | — | `{ accounts: [{ id, name, currency_code }], numbers, account_id }` — `account_id` only when exactly one account fits (6.4e) |
+| POST | `/documents/{id}/cashflow/statement` | `{ account_id, numbers }` | `{ status: "started", account_id, import_id }` — Retry after an import that did not start; only a filed document |
 
 **Errors:** non-2xx returns `{ "error": { "code": string, "message": string } }`. `message`
 is written for a human and is displayed verbatim in the UI. Codes used:
@@ -1074,7 +1077,7 @@ moved outside the app. The new path is recorded, never written: nothing on WebDA
   acting on it answers 409 and says so.
 - When the id leads nowhere and another file is at the path, it is taken for the document only
   if its contents are the same (restored or uploaded again). Otherwise the document is gone
-  (6.2d), and acting on it answers 409 and touches nothing.
+  (6.2e), and acting on it answers 409 and touches nothing.
 - A path that is free on the server but recorded for another document is given up when that
   document's file was renamed or deleted. When that cannot be told, approve answers 409
   `filename_collision` before moving anything, and trash adds its timestamp.
@@ -1091,7 +1094,7 @@ it. Two checks do, both without a model, both asked for by the review and neithe
   they share at least 80% of their words (counted with repeats), or 60% when two or more dates
   agree, have at least one date or number of 5+ digits in common, and neither has one that
   contradicts the other's. Two that name themselves differently (receipt, invoice, reminder,
-  credit note, offer, order confirmation, delivery note; the first such word among the first 40) never
+  credit note, offer, order confirmation, delivery note; the first such word among the first 80) never
   match: a receipt repeats all of its invoice. Dates count in any common spelling, English month
   first included. Documents with the same bytes
   match however they were read. A contradiction needs a value on *each* side that the other
@@ -1105,7 +1108,17 @@ it. Two checks do, both without a model, both asked for by the review and neithe
 
 A document whose scan reads as nothing cannot be checked, and one whose date was misread is missed.
 
-### 6.2d Files deleted in Nextcloud (`services/locate.py`)
+### 6.2d Emails (`services/emails.py`, `services/msg_format.py`)
+
+`.eml` and `.msg` files are recognised by extension, whatever type the server gives them. They
+have no pages, so every configuration reads them the same way, whatever its reading method and
+without its reading connection: the text is the subject, sender, recipients, date and attachment
+names, then the body, then the text of attached PDFs, up to the usual limit. The reading's label
+is "Email text". The body is the plain-text part, or the HTML one's words when they are more than
+twice as long. The attachments stay inside the email: filing moves the one file. An email is
+never offered for import as a statement (6.4e). No OCR, no thumbnail.
+
+### 6.2e Files deleted in Nextcloud (`services/locate.py`)
 
 A file counts as gone only when nothing is at its path and the search for its id answers with
 nothing (without a stored id: when nothing is at its path). An unreachable server or a failed
@@ -1401,7 +1414,7 @@ is set), where it waits for a new decision; never over a file already there (409
 `not_revertible`, nothing changed). Set the document back to `status=pending`,
 `skip_count=0`, keep its existing proposal, and set `history_entry.revertible=false`. A file
 renamed or moved since is found by its id first (6.2b). If it cannot be found, return 409
-`not_revertible`; the document is then marked gone (6.2d), which stops the UI offering it until
+`not_revertible`; the document is then marked gone (6.2e), which stops the UI offering it until
 the file is restored.
 
 ### 6.4b Inbox (`services/inbox.py`)
@@ -1436,7 +1449,7 @@ gets only `missing_date`:
 `THUMBNAIL_CACHE_DIR`, so a file is downloaded and rendered once while the cache lasts. In the
 container that is `/tmp/thumbnails`, outside the data volume: never backed up, gone when the
 container is recreated, and rendered again on demand. Images are scaled
-directly; anything else answers 404 and the card shows an icon.
+directly; anything else answers 404 and the card shows an icon, an envelope for an email.
 
 **Estimate.** For an "Analyse with…" choice: which of the open documents still need a vision
 reading for that configuration's reading setup, and the average tokens per document of past
@@ -1465,6 +1478,16 @@ the review suggests the transaction a document belongs to and approve links the 
   match is preselected when `preselect` is on; otherwise "Don't link" is.
 - **Opening.** Each transaction in the panel has a button that opens it in Cash-Flow in a new
   tab (`<base_url>/edit/<id>`) without choosing it.
+- **Creating.** With no exact match and nothing chosen, "Create in Cash-Flow" opens
+  `<base_url>/add` in a new tab, filled in with the amount, the document date, the file name
+  without its date as the description, and the sender as a tag (`#sender` in the note, which is
+  where Cash-Flow keeps tags). Nothing is booked until it is saved there. Saving closes that tab and
+  reports the new transaction to the review (`postMessage`, accepted only from `base_url`'s
+  origin and for the document on screen), which looks it up and chooses it; it is linked on
+  Approve like any other. When the browser cannot do that, returning to the review asks for
+  suggestions again, and the new transaction is listed there.
+- Jumping back needs a Cash-Flow that knows `return_to` and `return_ref`; an older one ignores
+  them and its tab stays open.
 - **Splits.** A split is one entry with the summed amount. Its title names every part with its
   amount, "Milk (9.90), Soap (4.50)", from `split_parts`; a Cash-Flow that does not send them
   shows the one description it gives. The document is attached to the entry's own id, one part.
@@ -1474,6 +1497,30 @@ the review suggests the transaction a document belongs to and approve links the 
   Each link is remembered (`cashflow_link`) with the sender and the transaction's description.
 - Cash-Flow needs `GET /api/public/transactions` and an attachments endpoint that accepts
   `external_id` idempotently (cash-flow-jm issue #8).
+
+### 6.4e Importing statements (`services/cashflow.py`)
+
+A bank or card statement can be imported into Cash-Flow's statements page with Approve, where
+the owner checks that every line is booked. Cash-Flow fetches the filed file from Nextcloud
+with its own login and reads the lines; this app only recognises the statement and starts it.
+
+- **Recognising.** The filing call also returns `statement_kind` (`bank`, `card` or null) and
+  `statement_numbers`: the holder's own IBAN, account and card numbers from the header or the
+  card headings, never from a booking's line. Lenient like the amount: what does not read is
+  dropped. A complete card number is stored as its first six and last four digits.
+- **Choosing the account** happens when the review opens. The numbers go to Cash-Flow's
+  `POST /api/public/account-matches`, which knows the numbers of each account. The account is
+  prefilled only when exactly one fits; several or none leave it empty.
+- **Reviewing.** The switch is on for a recognised statement and can be set by hand on any
+  document. With it on and no account, Approve waits. The numbers are listed and can be removed;
+  what is left is remembered for the chosen account in Cash-Flow.
+- **Importing** runs after the move has committed, through
+  `POST /api/public/statement-imports` with the path, the file id and the numbers. It answers
+  before the statement is read; reading it, and any error in that, shows in Cash-Flow. A failure
+  to start is reported in the approve response and offered for retry; it never undoes the
+  filing. One file gives one import, so a retry cannot double it.
+- Cash-Flow needs both endpoints (cash-flow-jm PR #44) and its own Nextcloud connection to the
+  same files.
 
 ### 6.4c Former watch folders (`services/inbox.py`)
 
@@ -1494,7 +1541,7 @@ model, a prompt or a parameter is judged on numbers rather than on one document.
 
 **Test cases.** A Done document (status `moved`) contributes its file where it was filed and
 its approved name: the fields when it was approved from fields, otherwise the whole name; and
-the folder. An archive folder contributes every PDF and image directly in it, up to 100, each
+the folder. An archive folder contributes every PDF, image and email directly in it, up to 100, each
 with its current name and folder as the answer, scored as a whole name. The folder must lie
 within `allowed_root_folders` (6.1) and not be the watch folder or inside it (unsorted scans
 are no answer), and every file is read through the WebDAV service only:
@@ -1756,6 +1803,12 @@ opens in a sheet from a `Ready (n)` button in the Review header, and closes on a
 prev/next, zoom out/in, fit width, rotate. Images use the same toolbar minus paging. Source
 filename and size shown above, muted.
 
+An email shows its subject, sender, recipients, date and attachments (name and size) above its
+body, on desktop and phone alike. HTML is shown in an `<iframe sandbox>` without
+`allow-scripts` or `allow-same-origin` and with a Content-Security-Policy that loads nothing;
+pictures the mail carries itself are embedded, remote ones are left out and a line says so.
+Always on white, whatever the theme. No paging, zoom or field highlights.
+
 *Form:* in this order —
 1. Confidence badge (or the analysis error) + "Scanned 3 months ago", absolute time on hover.
 2. **File name** — first and largest, in its own panel: one editable field, monospace, that
@@ -1875,7 +1928,7 @@ Trash confirms with the count. Results come back as a toast; the selection clear
 time instead of the upload time. Their cards say where the file is ("Filed in …" / "In the
 trash folder …") and offer one action, `Review again`: it reverts (6.4) without asking and opens
 `/review/:id` on how it was filed. Not revertible shows it disabled with "Already put back.", or
-"Restore the file in Nextcloud first." when the file is gone (6.2d).
+"Restore the file in Nextcloud first." when the file is gone (6.2e).
 
 While any To analyse document has failed, that tab offers `Retry failed` (8.8).
 

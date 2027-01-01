@@ -112,6 +112,7 @@ class AuditAction(enum.StrEnum):
     document_returned = "document.returned"
     history_reverted = "history.reverted"
     document_cashflow_linked = "document.cashflow_linked"
+    document_statement_imported = "document.statement_imported"
     settings_updated = "settings.updated"
     ai_endpoint_created = "ai_endpoint.created"
     ai_endpoint_updated = "ai_endpoint.updated"
@@ -188,7 +189,7 @@ class Document(SQLModel, table=True):
     # Nextcloud's id for the file (oc:fileid). It survives renames and moves, so it finds the
     # file when webdav_path no longer does. None until seen, or on a server without ids.
     file_id: str | None = Field(default=None, index=True)
-    # When the file was found to be deleted outside the app (SPEC 6.2d). webdav_path is then
+    # When the file was found to be deleted outside the app (SPEC 6.2e). webdav_path is then
     # where it last was. One that was waiting is `dismissed` as well, until it comes back.
     gone_since: datetime | None = None
 
@@ -217,6 +218,10 @@ class Proposal(SQLModel, table=True):
     amount: str | None = None
     currency: str | None = None
     due_date: date | None = None
+    # "bank" or "card" when the document is a statement, with the holder's own numbers as
+    # printed (a full card number masked), for importing it into Cash-Flow (SPEC 6.4e).
+    statement_kind: str | None = None
+    statement_numbers: list[str] | None = Field(default=None, sa_column=Column(JSON))
     # The exact user message built for this proposal (folder tree, sample filenames, naming
     # hint, document text) -- SPEC 8.3.5a. Nullable because proposals stored before this field
     # existed have nothing to backfill it with.

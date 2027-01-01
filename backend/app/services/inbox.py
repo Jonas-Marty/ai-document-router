@@ -37,6 +37,7 @@ from app.services import (
     configurations,
     connections,
     documents,
+    emails,
     knowledge,
     locate,
     progress,
@@ -129,7 +130,7 @@ class Card:
     error: str | None = None
     history_entry_id: str | None = None
     revertible: bool = False
-    # Its file was deleted in Nextcloud; `folder` is where it last was (SPEC 6.2d).
+    # Its file was deleted in Nextcloud; `folder` is where it last was (SPEC 6.2e).
     gone: bool = False
     processed_at: datetime | None = None
     # For the folder check, not sent: the proposal's account and whether it had fields.
@@ -745,6 +746,8 @@ def estimate(
     readings_needed = 0
     if plan.reading_method is ReadingMethod.vision:
         for document in chosen:
+            if emails.is_email(document.mime_type):
+                continue
             key = plan.reading_setup(searchable=document.ocr_status is OcrStatus.ready).key
             stored = session.exec(
                 select(Reading.id).where(

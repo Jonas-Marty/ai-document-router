@@ -181,12 +181,12 @@ class TestAddingDocuments:
 
 
 class TestAddingAFolder:
-    def test_adds_the_pdfs_and_images_directly_in_it(
+    def test_adds_the_pdfs_images_and_emails_directly_in_it(
         self, session: Session, app_settings: AppSettings
     ) -> None:
         service = FakeService()
         folder = "/Documents/Tax"
-        names = ["2025.03.01 Steueramt Veranlagung.pdf", "scan.jpg", "notes.txt"]
+        names = ["2025.03.01 Steueramt Veranlagung.pdf", "scan.jpg", "mail.msg", "notes.txt"]
         service.listing = [
             *(WebDavEntry(path=f"{folder}/{name}", name=name, is_dir=False) for name in names),
             WebDavEntry(path=f"{folder}/2024", name="2024", is_dir=True),
@@ -195,7 +195,7 @@ class TestAddingAFolder:
 
         added = lab.add_folder(session, service, app_settings, test_set, folder)  # type: ignore[arg-type]
 
-        assert (added.added, added.skipped) == (2, 1)
+        assert (added.added, added.skipped) == (3, 1)
         cases = {case.original_filename: case for case in session.exec(select(Case)).all()}
         tax = cases["2025.03.01 Steueramt Veranlagung.pdf"]
         assert tax.source == Source.archive

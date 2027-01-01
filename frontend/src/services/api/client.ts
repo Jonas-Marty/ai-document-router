@@ -40,6 +40,7 @@ import type {
   CreateFolderRequest,
   Credentials,
   Document,
+  EmailContent,
   EndpointStatus,
   FolderContext,
   FolderNode,
@@ -63,6 +64,9 @@ import type {
   SimilarDocument,
   SimilarNamesQuery,
   StartRunRequest,
+  StatementAccounts,
+  StatementImportRequest,
+  StatementImportResult,
   StepLimit,
   TestSet,
   TestSetDetail,
@@ -78,6 +82,7 @@ export interface ApiClient {
   /** Not a fetch: the content endpoint streams bytes, so this just builds the URL for a
    * viewer (react-pdf, <img>) to load directly. */
   getDocumentContentUrl(id: string): string;
+  getDocumentEmail(id: string): Promise<EmailContent>;
   getSimilarDocuments(id: string): Promise<SimilarDocument[]>;
   getSimilarNames(id: string, params: SimilarNamesQuery): Promise<SimilarDocument[]>;
   getFileUrl(path: string): string;
@@ -122,6 +127,8 @@ export interface ApiClient {
     documentId: string,
     params: CashflowCandidatesQuery,
   ): Promise<CashflowCandidates>;
+  getStatementAccounts(documentId: string): Promise<StatementAccounts>;
+  importStatement(documentId: string, body: StatementImportRequest): Promise<StatementImportResult>;
   linkToCashflow(
     documentId: string,
     transactionId: string,
@@ -212,6 +219,10 @@ export class HttpApiClient implements ApiClient {
 
   getDocumentContentUrl(id: string): string {
     return `${API_BASE}/documents/${encodeURIComponent(id)}/content`;
+  }
+
+  getDocumentEmail(id: string): Promise<EmailContent> {
+    return this.request<EmailContent>("GET", `/documents/${encodeURIComponent(id)}/email`);
   }
 
   approveDocument(id: string, body: ApproveRequest): Promise<RoutedResponse> {
@@ -373,6 +384,24 @@ export class HttpApiClient implements ApiClient {
     return this.request<CashflowCandidates>(
       "GET",
       `/documents/${encodeURIComponent(documentId)}/cashflow/candidates${query({ ...params })}`,
+    );
+  }
+
+  getStatementAccounts(documentId: string): Promise<StatementAccounts> {
+    return this.request<StatementAccounts>(
+      "GET",
+      `/documents/${encodeURIComponent(documentId)}/cashflow/statement`,
+    );
+  }
+
+  importStatement(
+    documentId: string,
+    body: StatementImportRequest,
+  ): Promise<StatementImportResult> {
+    return this.request<StatementImportResult>(
+      "POST",
+      `/documents/${encodeURIComponent(documentId)}/cashflow/statement`,
+      body,
     );
   }
 

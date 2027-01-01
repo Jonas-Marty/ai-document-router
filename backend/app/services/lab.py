@@ -40,6 +40,7 @@ from app.services import (
     analysis,
     configurations,
     connections,
+    emails,
     extraction,
     folders,
     knowledge,
@@ -252,7 +253,7 @@ def add_folder(
     test_set_id: str,
     folder_path: str,
 ) -> Added:
-    """The PDFs and images directly in an archive folder, their current name and folder as
+    """The PDFs, images and emails directly in an archive folder, their current name and folder as
     the answer. Not recursive: one folder is one deliberate choice, a tree could be hundreds
     of files nobody looked at."""
     user_id = app_settings.user_id
@@ -271,7 +272,8 @@ def add_folder(
     entries = [entry for entry in service.list_dir(folder) if not entry.is_dir]
     for entry in sorted(entries, key=lambda item: item.name)[:MAX_FOLDER_FILES]:
         mime_type = extraction.guess_mime_type(entry.name, entry.content_type)
-        if mime_type != extraction.PDF_MIME and not mime_type.startswith("image/"):
+        readable = mime_type == extraction.PDF_MIME or mime_type.startswith("image/")
+        if not readable and not emails.is_email(mime_type):
             result.skipped += 1
             continue
         path = normalize_path(entry.path)
@@ -748,7 +750,7 @@ def _reading(
     plan: Plan,
     meter: ai.UsageMeter,
 ) -> tuple[str, str]:
-    setup = plan.reading_setup(searchable=False)
+    setup = plan.reading_setup(searchable=False, email=emails.is_email(case.mime_type))
     if case.document_id is not None:
         own = session.exec(
             select(Reading).where(

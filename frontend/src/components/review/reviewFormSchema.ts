@@ -10,7 +10,13 @@ import {
   validateField,
   validateStem,
 } from "@/lib/naming";
-import type { AIProposal, ApproveRequest, KnownSender, LastFiled } from "@/services/api/types";
+import type {
+  AIProposal,
+  ApproveRequest,
+  KnownSender,
+  LastFiled,
+  StatementImportRequest,
+} from "@/services/api/types";
 
 // SPEC 8.3's field order 2-4b: the name (typed, or assembled from the fields), document date,
 // the name's fields, target folder path. The extension is a fixed chip, never editable (7.1).
@@ -51,6 +57,11 @@ export function makeReviewFormSchema(
       // The Cash-Flow transaction to link once filed; "" links nothing.
       cashflowTransactionId: z.string(),
       cashflowDescription: z.string(),
+      // Import into Cash-Flow as a statement once filed (SPEC 6.4e). The account is null until
+      // the person picks one, which leaves the suggested one standing (useStatementImport).
+      importStatement: z.boolean(),
+      statementAccountId: z.string().nullable(),
+      removedNumbers: z.array(z.string()),
     })
     .superRefine((values, ctx) => {
       // A hand-written name does not use the date, but it is still saved with the document.
@@ -116,6 +127,22 @@ export function effectiveName(
   return values.handWritten ? values.name : assembleName(values.documentDate, values, template);
 }
 
+/** The name without its date: what a transaction created for the document is called, since
+ * the transaction has a date of its own. */
+export function nameWithoutDate(
+  values: ReviewFormValues,
+  template: readonly TemplateField[] = DEFAULT_TEMPLATE,
+): string {
+  if (!values.handWritten) {
+    return assembleName(
+      "",
+      values,
+      template.filter((key) => key !== "date"),
+    );
+  }
+  return values.name.replace(/^\s*\d{4}([.\-_]?)\d{2}\1\d{2}(?!\d)[\s._-]*/, "").trim();
+}
+
 /** The form as a proposal fills it. A proposal from before name fields existed opens
  * hand-written, with its whole name; no proposal opens on empty fields. A document put back
  * for review opens on how it was filed instead -- the folder, and the fields or the
@@ -143,6 +170,9 @@ export function formValuesFor(
     dueDate: proposal?.payment?.due_date ?? "",
     cashflowTransactionId: "",
     cashflowDescription: "",
+    importStatement: !!proposal?.statement,
+    statementAccountId: null,
+    removedNumbers: [],
   };
 }
 
@@ -183,6 +213,7 @@ export function rememberPrompts(
 export function approveRequestFor(
   values: ReviewFormValues,
   asked: { sender: boolean; account: boolean } = { sender: false, account: false },
+  statementImport: StatementImportRequest | null = null,
 ): ApproveRequest {
   const link = values.cashflowTransactionId
     ? {
@@ -194,6 +225,7 @@ export function approveRequestFor(
     final_folder_path: tidyFolderPath(values.folderPath),
     document_date: values.documentDate || null,
     ...link,
+    ...(statementImport ? { statement_import: statementImport } : {}),
   };
   if (values.handWritten) return { ...base, final_name: values.name };
   const optional = (value: string) => value.trim() || null;

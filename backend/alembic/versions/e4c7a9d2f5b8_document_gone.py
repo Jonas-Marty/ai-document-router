@@ -1,7 +1,7 @@
 """a document whose file was deleted outside the app is marked, and gives up its path
 
 Revision ID: e4c7a9d2f5b8
-Revises: d8b3f6a1c4e7
+Revises: e4a7c1d9b6f2
 Create Date: 2026-12-29 16:30:00.000000
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e4c7a9d2f5b8"
-down_revision: str | Sequence[str] | None = "d8b3f6a1c4e7"
+down_revision: str | Sequence[str] | None = "e4a7c1d9b6f2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

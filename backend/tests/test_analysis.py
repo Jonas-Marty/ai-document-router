@@ -51,6 +51,7 @@ from app.services.times import utc_now
 
 # Rows need an owner; foreign keys are not enforced here, so no user row is needed.
 OWNER = "owner-1"
+REAL_EXTRACT = extraction.extract
 FLAT_TEXT = "Swisscom Rechnung flat text " * 5
 
 
@@ -822,6 +823,35 @@ class TestReading:
         assert event.details["outcome"] == "ready"
         assert event.details["configuration"] == "Daily"
         assert event.total_tokens == 3810
+
+
+class TestEmails:
+    def test_an_emails_own_text_is_read_whatever_the_method(
+        self, session: Session, app_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reads_with_vision(session)
+        document = add_document(session, "mail.eml", mime_type="message/rfc822")
+        readings = read_with(monkeypatch)
+        file_with(monkeypatch)
+        monkeypatch.setattr(extraction, "extract", REAL_EXTRACT)
+        mail = b"From: a@b.example\nSubject: Rechnung\n\nBetrag CHF 79.90"
+        monkeypatch.setattr(FakeService, "read_stream", lambda *args: iter([mail]))
+
+        # The vision connection being off is no reason for an email to wait.
+        assert run(session, app_settings, probe=lambda step: step.endpoint_id != "gpu") == (1, 0)
+
+        assert readings == []
+        reading = session.exec(select(Reading)).one()
+        assert reading.label == "Email text"
+        assert "Betrag CHF 79.90" in reading.text
+
+        # Cash-Flow would be handed the email, not the statement in it.
+        stored_proposal = stored(session)
+        stored_proposal.statement_kind = "bank"
+        session.add(stored_proposal)
+        session.commit()
+        read = documents.to_read_schema(session, document)
+        assert read.proposal is not None and read.proposal.statement is None
 
 
 class TestPickedConfiguration:

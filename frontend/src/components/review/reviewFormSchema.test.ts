@@ -6,6 +6,7 @@ import {
   effectiveName,
   formValuesFor,
   makeReviewFormSchema,
+  nameWithoutDate,
   parseAmount,
   type ReviewFormValues,
   rememberPrompts,
@@ -35,6 +36,9 @@ function values(overrides: Partial<ReviewFormValues> = {}): ReviewFormValues {
     dueDate: "",
     cashflowTransactionId: "",
     cashflowDescription: "",
+    importStatement: false,
+    statementAccountId: null,
+    removedNumbers: [],
     ...overrides,
   };
 }
@@ -279,5 +283,23 @@ describe("payment and the Cash-Flow link", () => {
     expect(
       approveRequestFor(values({ cashflowTransactionId: "t1", cashflowDescription: "SWISSCOM" })),
     ).toMatchObject({ cashflow_transaction_id: "t1", cashflow_description: "SWISSCOM" });
+  });
+});
+
+describe("nameWithoutDate", () => {
+  it("joins every field but the date, in the owner's order", () => {
+    const form = values({ sender: "Swisscom", account: "", title: "Rechnung", number: "42" });
+    expect(nameWithoutDate(form)).toBe("Swisscom Rechnung 42");
+    expect(nameWithoutDate(form, ["title", "date", "sender"])).toBe("Rechnung Swisscom");
+  });
+
+  it.each([
+    ["2026.05.13 Swisscom Rechnung", "Swisscom Rechnung"],
+    ["2026-05-13 - Swisscom", "Swisscom"],
+    ["20260513_Swisscom", "Swisscom"],
+    ["2026 Steuern", "2026 Steuern"],
+    ["202605134 Beleg", "202605134 Beleg"],
+  ])("takes the leading date off the hand-written name %j", (name, expected) => {
+    expect(nameWithoutDate(values({ handWritten: true, name }))).toBe(expected);
   });
 });

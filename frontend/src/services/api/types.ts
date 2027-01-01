@@ -30,6 +30,8 @@ export interface AIProposal {
   fields: NameFields | null; // null: a whole name from before fields existed
   // Null when the document shows no amount, and on proposals from before it was read.
   payment?: Payment | null;
+  // Set when the document is a bank or card statement (SPEC 6.4e).
+  statement?: { kind: "bank" | "card" } | null;
   target_folder_path: string;
   document_date: string | null; // "YYYY-MM-DD"
   confidence_score: number; // 0.0-1.0
@@ -44,6 +46,24 @@ export interface AIProposal {
   // proposals stored before this field existed.
   prompt_text: string | null;
   system_prompt: string;
+}
+
+export interface EmailAttachment {
+  name: string;
+  size_bytes: number; // 0 when unknown
+}
+
+/** An email document's content, for the preview. */
+export interface EmailContent {
+  subject: string;
+  sender: string;
+  to: string;
+  cc: string;
+  sent_at: string | null;
+  // Untrusted markup: only ever shown through EmailPreview's sandboxed frame.
+  html: string | null;
+  text: string;
+  attachments: EmailAttachment[];
 }
 
 export interface Document {
@@ -249,6 +269,8 @@ export type ApproveRequest = {
   // Link the filed document to this Cash-Flow transaction once it has moved.
   cashflow_transaction_id?: string | null;
   cashflow_description?: string | null;
+  // Import the filed document into Cash-Flow as a statement of this account.
+  statement_import?: StatementImportRequest;
 } & (
   | {
       name_fields: NameFields;
@@ -277,6 +299,26 @@ export interface RoutedResponse {
   // How linking to Cash-Flow went, when approve was asked to link. A failure never undoes
   // the filing.
   cashflow_link?: CashflowLinkResult | null;
+  statement_import?: StatementImportResult | null;
+}
+
+export interface StatementImportRequest {
+  account_id: string;
+  numbers: string[]; // remembered for that account in Cash-Flow
+}
+
+/** Whether Cash-Flow started reading the statement; how that goes shows on its own page. */
+export interface StatementImportResult {
+  status: "started" | "failed";
+  account_id: string;
+  import_id: string | null;
+  message: string | null;
+}
+
+export interface StatementAccounts {
+  accounts: CashflowAccount[];
+  numbers: string[]; // the document's own, as Cash-Flow would store them
+  account_id: string | null; // only when exactly one account fits
 }
 
 export interface CashflowLinkResult {

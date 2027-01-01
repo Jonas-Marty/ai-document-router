@@ -1,4 +1,4 @@
-import { FileText, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { FileText, Mail, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useRef, useState } from "react";
 import { Document, Page } from "react-pdf";
@@ -8,8 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { documentContentUrl } from "@/hooks/useDocument";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { isEmail } from "@/lib/email";
 import { type FieldMatch, HIGHLIGHT_FIELDS, type HighlightField } from "@/lib/fieldMatch";
+import { formatSize } from "@/lib/fileSize";
 import { cn } from "@/lib/utils";
+import { EmailPreview } from "./EmailPreview";
 import { HIGHLIGHT_LABELS, scrollToField, useFieldTextRenderer } from "./fieldHighlightLayer";
 import "./pdfWorker";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -31,19 +34,12 @@ const NO_MATCHES: readonly FieldMatch[] = [];
 
 const SWIPE_THRESHOLD_PX = 50;
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(0)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
-}
-
 function isPdf(mimeType: string): boolean {
   return mimeType === "application/pdf";
 }
 
 /** SPEC 8.3/8.4: the document viewer. A PDF renders via react-pdf (pdf.js); anything else
- * (SPEC scopes this to scanned documents, so in practice images) falls back to a plain
+ * than an email (SPEC scopes this to documents, so in practice images) falls back to a plain
  * <img>, sharing the same toolbar minus paging. */
 export function DocumentViewer(props: DocumentViewerProps) {
   const [open, setOpen] = useState(false);
@@ -81,6 +77,8 @@ function CompactCard(props: DocumentViewerProps & { onOpen: () => void }) {
           >
             <Page pageNumber={1} width={64} renderTextLayer={false} renderAnnotationLayer={false} />
           </Document>
+        ) : isEmail(mimeType) ? (
+          <Mail className="size-6 text-muted-foreground" aria-hidden="true" />
         ) : (
           <img src={url} alt="" className="h-full w-full object-cover" />
         )}
@@ -195,11 +193,16 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
       <div
         ref={containerRef}
         data-active-field={activeField ?? undefined}
-        className="flex flex-1 items-center justify-center overflow-auto p-4"
+        className={cn(
+          "flex min-h-0 flex-1 items-center justify-center overflow-auto",
+          !isEmail(mimeType) && "p-4",
+        )}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >
-        {loadError ? (
+        {isEmail(mimeType) ? (
+          <EmailPreview documentId={documentId} />
+        ) : loadError ? (
           <ErrorState message="Couldn't load the file." onRetry={() => setLoadError(false)} />
         ) : isPdf(mimeType) ? (
           <Document

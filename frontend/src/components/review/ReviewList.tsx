@@ -77,7 +77,7 @@ export function ReviewList({ review, onPick }: ReviewListProps) {
                         current && "bg-accent",
                       )}
                     >
-                      <Thumbnail id={card.id} className="w-10" />
+                      <Thumbnail id={card.id} filename={card.original_filename} className="w-10" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="line-clamp-2 font-mono text-sm break-words">
                           {card.name ?? card.original_filename}

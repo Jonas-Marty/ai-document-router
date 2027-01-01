@@ -36,6 +36,7 @@ from app.services import (
     audit,
     configurations,
     connections,
+    emails,
     extraction,
     folders,
     knowledge,
@@ -178,7 +179,10 @@ def _read_all(
     failed = 0
     to_read: list[tuple[_Job, ReadingSetup]] = []
     for job in jobs:
-        setup = job.plan.reading_setup(searchable=job.document.ocr_status is OcrStatus.ready)
+        setup = job.plan.reading_setup(
+            searchable=job.document.ocr_status is OcrStatus.ready,
+            email=emails.is_email(job.document.mime_type),
+        )
         job.reading = session.exec(
             select(Reading).where(
                 Reading.document_id == job.document.id, Reading.setup_key == setup.key
@@ -575,7 +579,10 @@ def _store(
             target_folder_path=proposal.target_folder_path,
             document_date=proposal.document_date,
             **(proposal.fields.to_json() if proposal.fields else {}),
-            **(proposal.payment.to_json() if proposal.payment else {}),
+            **{
+                **(proposal.payment.to_json() if proposal.payment else {}),
+                **(proposal.statement.to_json() if proposal.statement else {}),
+            },
             confidence_score=proposal.confidence_score,
             reasoning_text=proposal.reasoning_text,
             model_name=proposal.model_name,

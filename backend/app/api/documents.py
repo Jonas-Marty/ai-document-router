@@ -9,6 +9,7 @@ from app.schemas import (
     ApproveRequest,
     DocumentRead,
     DocumentResponse,
+    EmailRead,
     HistoryEntryRead,
     RegenerateRequest,
     RetriedResponse,
@@ -17,7 +18,7 @@ from app.schemas import (
 )
 from app.services import cashflow as cashflow_service
 from app.services import documents as documents_service
-from app.services import duplicates, locate
+from app.services import duplicates, emails, locate
 from app.services import router as router_service
 from app.services.audit import Actor
 
@@ -58,7 +59,10 @@ def read_document_content(
     document = documents_service.get_document(session, user.id, document_id)
     # The name it has now: a filed document opened from a re-scan note shows as filed.
     filename = quote(document.webdav_path.rsplit("/", 1)[-1])
-    headers = {"Content-Disposition": f"inline; filename*=UTF-8''{filename}"}
+    # Browsers disagree on what to do with an email opened in a tab; the preview has its own
+    # endpoint, so this one only ever hands the file over.
+    disposition = "attachment" if emails.is_email(document.mime_type) else "inline"
+    headers = {"Content-Disposition": f"{disposition}; filename*=UTF-8''{filename}"}
 
     copy = documents_service.searchable_copy(document)
     if copy is not None:
@@ -66,6 +70,14 @@ def read_document_content(
 
     chunks = locate.read(session, webdav, document)
     return StreamingResponse(chunks, media_type=document.mime_type, headers=headers)
+
+
+@router.get("/documents/{document_id}/email")
+def read_document_email(
+    document_id: str, session: SessionDep, user: CurrentUserDep, webdav: WebDavDep
+) -> EmailRead:
+    document = documents_service.get_document(session, user.id, document_id)
+    return documents_service.read_email(session, webdav, document)
 
 
 @router.get("/documents/{document_id}/similar")
@@ -154,10 +166,22 @@ def approve_document(
             actor=Actor.from_user(user),
         )
         session.refresh(document)
+    statement_import = None
+    if payload.statement_import:
+        statement_import = cashflow_service.import_after_filing(
+            session,
+            webdav,
+            app_settings,
+            document.id,
+            payload.statement_import,
+            actor=Actor.from_user(user),
+        )
+        session.refresh(document)
     return RoutedResponse(
         document=documents_service.to_read_schema(session, document),
         history_entry=HistoryEntryRead.from_model(entry),
         cashflow_link=cashflow_link,
+        statement_import=statement_import,
     )
 
 

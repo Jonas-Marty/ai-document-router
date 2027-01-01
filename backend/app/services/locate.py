@@ -1,5 +1,5 @@
 """Keeping up with files renamed, moved or deleted in Nextcloud, outside this app (SPEC 6.2b,
-6.2d).
+6.2e).
 
 A document's path is only where its file was last seen. Its file id (oc:fileid) stays the
 same through renames and moves, so when the path no longer leads to the file, the id does.
