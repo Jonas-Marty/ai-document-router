@@ -59,8 +59,14 @@ PARTIAL_SUFFIXES = (".part", ".tmp", ".crdownload", ".filepart")
 _scheduler: BackgroundScheduler | None = None
 JOB_ID = "poll_watch_folder"
 
-# A tick and a check someone asked for must not both record the same new file.
-_ingest_lock = threading.Lock()
+# A tick and a check someone asked for must not both record the same new file. One per user,
+# so nobody waits for someone else's slow Nextcloud.
+_ingest_locks: dict[str, threading.Lock] = {}
+
+
+def _ingest_lock(user_id: str) -> threading.Lock:
+    # setdefault is atomic, so two threads asking first still share one lock.
+    return _ingest_locks.setdefault(user_id, threading.Lock())
 
 
 def start_scheduler() -> None:
@@ -172,7 +178,7 @@ def _run_for_user(session: Session, user_id: str) -> tuple[int, int, int, int]:
             service = build_service(session, app_settings)
             # Carry the bytes we just read straight into the proposal step, so a document
             # ingested this tick is not downloaded a second time to extract the same text.
-            with _ingest_lock:
+            with _ingest_lock(user_id):
                 fresh = ingest(session, service, app_settings)
             ingested = len(fresh)
             # Before proposals, not after: a document we just OCR'd has text for the
@@ -220,7 +226,7 @@ def check_now(session: Session, service: WebDavService, app_settings: AppSetting
         raise ValidationError("Set a watch folder in Settings first.")
     user_id = app_settings.user_id
     before = _queued_ids(session, user_id)
-    with _ingest_lock:
+    with _ingest_lock(user_id):
         # Raises where ingest would only log, and leaves the listing cached for it.
         entries = service.list_dir(watch_folder, fresh=True)
         ingest(session, service, app_settings)

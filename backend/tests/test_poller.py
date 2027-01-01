@@ -805,9 +805,17 @@ class TestCheckNow:
     ) -> None:
         service: Any = FakeService([entry("a.pdf")])
         with ThreadPoolExecutor(1) as pool:
-            with poller._ingest_lock:
+            with poller._ingest_lock(OWNER):
                 check = pool.submit(poller.check_now, session, service, app_settings)
                 with pytest.raises(TimeoutError):
                     check.result(timeout=0.1)
                 assert service.read_paths == []
+            assert check.result(timeout=5).found == 1
+
+    def test_does_not_wait_for_another_users_tick(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        service: Any = FakeService([entry("a.pdf")])
+        with ThreadPoolExecutor(1) as pool, poller._ingest_lock("someone-else"):
+            check = pool.submit(poller.check_now, session, service, app_settings)
             assert check.result(timeout=5).found == 1

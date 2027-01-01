@@ -1142,7 +1142,7 @@ Audit: `document.gone`, `document.returned`.
 
 Runs step 1 of 6.2 and the check for deleted waiting files (6.2e) for the signed-in user within
 the request, past the cached listing, then asks for the next tick so analysis starts. It works
-while a tick is analysing; the two never ingest at the same time. `found` counts documents new
+while a tick is analysing; the two never ingest for the same user at the same time. `found` counts documents new
 in the queue (restored ones too), `gone` those that left it because their file was deleted,
 `arriving` files too recent to take in yet. An unreachable Nextcloud answers 503, a
 missing watch folder 422.
