@@ -2,7 +2,9 @@ import { ErrorState } from "@/components/shared/ErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDateFormat } from "@/hooks/useDateFormat";
 import type { useFolderContext } from "@/hooks/useFolders";
+import { fileCountLabel } from "@/lib/nameSuggestions";
 import { ApiError } from "@/services/api/errors";
+import type { SimilarFile } from "@/services/api/types";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -82,5 +84,37 @@ export function SiblingList({ query }: { query: ReturnType<typeof useFolderConte
         </li>
       ))}
     </ul>
+  );
+}
+
+/** SPEC 8.3.6: the names in the folder closest to the one being written, to compare the
+ * spelling with. Nothing when there are none: a first file of its kind needs no note. */
+export function SimilarNames({ files }: { files: SimilarFile[] }) {
+  const format = useDateFormat();
+  if (files.length === 0) return null;
+  return (
+    <section aria-labelledby="similar-names" className="space-y-1.5">
+      <h3 id="similar-names" className="text-sm leading-none font-medium">
+        Similar names in this folder
+      </h3>
+      <ul className="space-y-1">
+        {files.map((file) => (
+          <li
+            key={file.filename}
+            className="flex items-baseline justify-between gap-3 font-mono text-sm"
+          >
+            {/* Wraps instead of truncating: the cut-off part could hold the difference. */}
+            <span className="min-w-0 break-words">{file.filename}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {file.alike_count > 1
+                ? `${fileCountLabel(file.alike_count)} like this`
+                : file.created_at
+                  ? format.dayOf(file.created_at)
+                  : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

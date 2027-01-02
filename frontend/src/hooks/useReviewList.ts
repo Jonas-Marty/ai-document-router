@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useFilterState } from "@/components/inbox/InboxFilters";
 import { documentContentUrl, prefetchDocument, useDocument } from "./useDocument";
@@ -42,10 +42,14 @@ export function useReviewList(requestedId: string | undefined) {
   }, [nextId, queryClient]);
 
   /** Show `id`, or with none the list's first row. Replaces the history entry: stepping
-   * through the list should not make Back walk through every document reviewed. */
-  function show(id: string | undefined) {
-    navigate(id ? `/review/${id}` : "/review", { replace: true });
-  }
+   * through the list should not make Back walk through every document reviewed. Stable, so the
+   * page's effect that names the first row in the URL can't run again after moving on. */
+  const show = useCallback(
+    (id: string | undefined) => {
+      navigate(id ? `/review/${id}` : "/review", { replace: true });
+    },
+    [navigate],
+  );
 
   return {
     filters,

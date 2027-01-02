@@ -406,6 +406,34 @@ class TestFolderContext:
 
         assert body["missing_folders"] == [ROOT, f"{ROOT}/a"]
 
+    def test_lists_similar_names_beyond_the_newest_five(
+        self, configured: TestClient, fake: FakeWebDav
+    ) -> None:
+        from datetime import UTC
+
+        fake.listings[ROOT] = [
+            file_entry(f"{ROOT}/{name}", modified=datetime(2026, 1, 28 - i, tzinfo=UTC))
+            for i, name in enumerate(
+                [
+                    *(f"2026.01.0{n} Migros Quittung.pdf" for n in range(1, 7)),
+                    "2025.12.01 Sunrise Rechnung.pdf",
+                    "2025.11.01 Sunrise Rechnung.pdf",
+                    "2025.10.01 Sunrize Rechnung.pdf",
+                ]
+            )
+        ]
+
+        body = configured.get(
+            "/api/v1/folders/context",
+            params={"path": ROOT, "filename": "2026.02.01 Sunrise Rechnung.pdf"},
+        ).json()
+
+        assert [(s["filename"], s["alike_count"]) for s in body["similar"]] == [
+            ("2025.12.01 Sunrise Rechnung.pdf", 2),
+            ("2025.10.01 Sunrize Rechnung.pdf", 1),
+        ]
+        assert len(body["siblings"]) == 5
+
     def test_excludes_subfolders_from_the_sibling_list(
         self, configured: TestClient, fake: FakeWebDav
     ) -> None:

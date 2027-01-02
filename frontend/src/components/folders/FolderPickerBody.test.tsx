@@ -281,6 +281,7 @@ describe("FolderPickerBody files panel", () => {
         created_at: null,
         size_bytes: 1,
       })),
+      similar: [],
       total_file_count: 4,
       filename_collision: false,
     });

@@ -22,6 +22,7 @@ describe("newTransactionUrl", () => {
         {
           amount: "5.00",
           description: "A & B #1 50%",
+          note: "",
           sender: "",
           documentDate: null,
         },
@@ -36,6 +37,25 @@ describe("newTransactionUrl", () => {
       return_to: "https://docs.example.com",
       return_ref: "doc-1",
     });
+  });
+});
+
+describe("the note of a new transaction", () => {
+  const note = (text: string, sender: string) =>
+    new URL(
+      newTransactionUrl(
+        "https://cash.example.com",
+        { amount: "5.00", description: "", note: text, sender, documentDate: null },
+        { origin: "https://docs.example.com", documentId: "doc-1" },
+      ),
+    ).searchParams.get("note");
+
+  it.each([
+    ["2026.10, 4711", "Swisscom", "2026.10, 4711 #swisscom"],
+    ["4711", "", "4711"],
+    ["#4711", "Swisscom", "4711 #swisscom"],
+  ])("turns %j from %j into %j", (text, sender, expected) => {
+    expect(note(text, sender)).toBe(expected);
   });
 });
 

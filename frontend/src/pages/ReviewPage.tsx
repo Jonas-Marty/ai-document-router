@@ -376,12 +376,14 @@ function DocumentReview({
   }
 
   const isPendingProposal = document.proposal_status === "pending";
-  const collision = folderContext.data?.filename_collision ?? false;
+  const collision =
+    !folderContext.isPlaceholderData && (folderContext.data?.filename_collision ?? false);
   // A folder that doesn't exist is created on purpose, with the form's Create button, so a
   // typo in a typed path can't quietly make a new folder. Until the check for what is typed
-  // now has answered, the folder isn't known to be there either.
+  // now has answered, the folder isn't known to be there either, nor the name to be free.
   const folderReady =
     debouncedFolderPath === tidiedFolderPath &&
+    !folderContext.isPlaceholderData &&
     folderContext.data?.path === tidiedFolderPath &&
     folderContext.data.exists;
   const canApprove = methods.formState.isValid && !collision && folderReady && statement.ready;

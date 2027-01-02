@@ -23,6 +23,8 @@ export function useFolderContext(path: string, filename?: string) {
     queryKey: queryKeys.folderContext(path, filename),
     queryFn: () => apiClient.getFolderContext(path, filename),
     enabled: path.length > 0,
+    // While only the name changes, keep the lists in place: they are being compared with it.
+    placeholderData: (previous) => (previous?.path === path ? previous : undefined),
     // A typed path outside the allowed folders, or malformed, is an answer to show at once:
     // retrying it would only hold back the message while the person waits.
     retry: (failureCount, error) => !isClientError(error) && failureCount < 3,
