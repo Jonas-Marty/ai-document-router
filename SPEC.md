@@ -1736,7 +1736,7 @@ date sender [account] title [period] [number]
 | `sender` | yes | `ZKB`, `WIR Bank` — the short name, not the legal name |
 | `account` | no | `738.953-48.5800` — IBAN, account, contract or policy the owner holds with the sender |
 | `title` | yes | `Kontoeröffnungsbestätigung` — as printed, the document's language, normal case |
-| `period` | no | `01.09.2026 - 30.09.2026` |
+| `period` | no | `01.09.2026 - 30.09.2026`, or one date (`14.09.2026`) for a treatment or service on a single day; null when that is only the document date again |
 | `number` | no | `9291491` — invoice or document number |
 
 Each field is trimmed, and a field may not contain a character 7.1 forbids or a control
