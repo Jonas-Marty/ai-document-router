@@ -170,6 +170,46 @@ class TestRejectsBadOutput:
         with pytest.raises(ProposalRejected, match="not in your folder list"):
             call({**VALID_REPLY, "target_folder_path": "/Documents/2026"}, choices=choices)
 
+    @pytest.mark.parametrize(
+        ("target", "new", "expected"),
+        [
+            ("/Documents/Bank", "2026", "/Documents/Bank/2026"),
+            ("Bank", " 2026 ", "/Documents/Bank/2026"),
+            ("/Documents", "Rega/2026", "/Documents/Rega/2026"),
+            # An existing folder, named again or in other capitals.
+            ("/Documents/Bank", "2025", "/Documents/Bank/2025"),
+            ("/Documents/Bank/2025", "2025", "/Documents/Bank/2025"),
+            ("/Documents", "bank/2026", "/Documents/Bank/2026"),
+            # The sibling year chosen instead of the parent, and the path written whole.
+            ("/Documents/Bank/2025", "2026", "/Documents/Bank/2026"),
+            ("/Documents/Bank", "/Documents/Bank/2026", "/Documents/Bank/2026"),
+            ("/Documents/Bank/2025", "/Documents/Bank/2026", "/Documents/Bank/2026"),
+            ("/Documents/Bank/2026", None, "/Documents/Bank/2026"),
+            ("/Documents/Bank", None, "/Documents/Bank"),
+            ("/Documents/Bank", "null", "/Documents/Bank"),
+            ("/Documents/Bank", "", "/Documents/Bank"),
+        ],
+    )
+    def test_a_new_folder_is_proposed_inside_an_existing_one(
+        self, target: str, new: str | None, expected: str
+    ) -> None:
+        choices = [
+            "/Documents",
+            "/Documents/Bank",
+            "/Documents/Bank/2024",
+            "/Documents/Bank/2025",
+        ]
+        reply = {**VALID_REPLY, "target_folder_path": target, "new_subfolder": new}
+
+        assert call(reply, choices=choices).target_folder_path == expected
+
+    @pytest.mark.parametrize("new", ["..", "../../etc", "a:b", "x" * 101, "a/b/c/d"])
+    def test_rejects_an_unusable_new_folder(self, new: str) -> None:
+        reply = {**VALID_REPLY, "target_folder_path": "/Documents", "new_subfolder": new}
+
+        with pytest.raises(ProposalRejected, match="new folder"):
+            call(reply, choices=["/Documents"])
+
     @pytest.mark.parametrize("folder", ["2026", "/2026", "Finance/2026", "/Finance/2026"])
     def test_completes_the_tail_of_a_listed_folder(self, folder: str) -> None:
         choices = ["/Documents", "/Documents/Finance", "/Documents/Finance/2026"]

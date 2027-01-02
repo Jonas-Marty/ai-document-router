@@ -552,7 +552,7 @@ export type InboxSort = "newest" | "document_date" | "sender" | "needs_check" | 
 export type CheckFlag =
   | "new_sender" | "new_account" | "near_match_account"
   | "missing_sender" | "missing_title" | "missing_date"
-  | "unusual_folder" | "name_taken";
+  | "unusual_folder" | "new_folder" | "name_taken";
 
 export interface InboxCard {
   id: string;
@@ -1189,9 +1189,9 @@ Input assembled by the backend, with the limits of the document's configuration:
 The system prompt is the configuration's own, or the built-in one when it has none.
 
 **Strategy.** `one_call` asks for the fields and the folder in one reply. `two_calls` asks the
-same model twice: first for the fields (the keys below without `target_folder_path`), then,
+same model twice: first for the fields (the keys below without `target_folder_path` and `new_subfolder`), then,
 with the folder list, the fields it just gave and the document text, for `reasoning_text`,
-`target_folder_path` and `confidence_score`. The proposal's reasoning joins both replies and
+`target_folder_path`, `new_subfolder` and `confidence_score`. The proposal's reasoning joins both replies and
 its confidence is the lower of the two. A failure in either call fails the analysis.
 
 Call: `POST {endpoint.base_url}/chat/completions` on the configuration's filing connection,
@@ -1200,10 +1200,20 @@ endpoint's `json_mode`. `auto` asks with `response_format` `json_schema` first, 
 `json_object`, then none, each tried only after the previous one was refused with a 400; the
 one an endpoint and model accepted is remembered in memory and asked for first from then on.
 A fixed mode asks only that way. The schema lists the folders sent in the prompt as an `enum`
-for `target_folder_path`, so a schema-constrained model cannot invent one, and forbids other
-keys. Without a schema the folder is still checked against that list: a reply that names
+for `target_folder_path`, so a schema-constrained model cannot invent one by accident, and
+forbids other keys. Without a schema the folder is still checked against that list: a reply that names
 the tail of exactly one listed folder (`2024`, `/Steuern/2024`) is read as that folder, and
-anything else not on the list fails validation.
+anything else not on the list fails validation, except a year directly beside listed year
+folders (`/Documents/Bank/2026` next to `2024` and `2025`), which is read as a new folder.
+
+**A folder that doesn't exist yet.** The model proposes one on purpose, in `new_subfolder`: the
+missing folder's name, inside the existing `target_folder_path`, up to three levels
+(`Rega/2026`), or null. A note beside the folder list explains it, so a configuration with its
+own system prompt gets it too. The two are stored joined as the proposal's
+`target_folder_path`; a name that differs only in capitals from a listed folder is that folder,
+and a new year given inside a year folder is put beside it. New names follow 7.2. Analysis
+creates nothing: the review form shows the missing folders and waits for the person (8.3 4b).
+
 Connecting gives up after 5 seconds; the reply gets the endpoint's own `timeout_seconds`
 (default 120). One retry on a failed connection, or on a 5xx that arrived within 5 seconds;
 a reply that timed out is not retried, since the timeout is already the longest allowed,
@@ -1222,6 +1232,7 @@ these keys, in this order:
   "period": null,
   "number": null,
   "target_folder_path": "/Documents/Bank",
+  "new_subfolder": null,
   "confidence_score": 0.91
 }
 ```
@@ -1469,6 +1480,7 @@ gets only `missing_date`:
   the folder with every year segment (1900–2099) replaced by `{year}`. Compared against the
   patterns of the same sender and account when that pair has any, else of the sender. A
   sender with no approved documents gets no flag; one occurrence makes a pattern usual.
+- `new_folder`: the proposed folder does not exist yet. Same limits as `name_taken`.
 - `name_taken`: a file of that name is in the proposed folder (cached listing). Only for the
   cards on the page, and silently left out when the Nextcloud cannot be reached; sorting by
   `needs_check` does not count it.
@@ -1878,7 +1890,8 @@ Always on white, whatever the theme. No paging, zoom or field highlights.
 4b. Target folder — the path as a text field, to type or paste, with Browse, which opens
    the folder picker in the page in its place (8.5). Matching subfolders are suggested while
    typing. A folder that exists needs no remark. One that doesn't lists the folders it would
-   need, with "Create N folders", and Approve waits until they exist. One outside
+   need, with "Create N folders", and Approve waits until they exist; when it is the AI's own
+   suggestion the box says "The AI suggests a new folder". One outside
    `allowed_root_folders` says so and names them.
 5. **Produced by** — a bordered block: the configuration's name, how the document was read,
    and the connection · model that filed it, and when the latest analysis finished

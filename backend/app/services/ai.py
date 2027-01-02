@@ -53,7 +53,7 @@ SYSTEM_PROMPT = (
     "date sender account title period number.\n"
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
     "document_date, sender, account, title, period, number, amount, currency, due_date, "
-    "statement_kind, statement_numbers, target_folder_path, confidence_score.\n"
+    "statement_kind, statement_numbers, target_folder_path, new_subfolder, confidence_score.\n"
     "- reasoning_text: one or two plain sentences citing what you saw. Not markdown.\n"
     "- document_date: the date the document was issued, as YYYY-MM-DD, or null if none is "
     "shown\n"
@@ -82,6 +82,8 @@ SYSTEM_PROMPT = (
     "and never the number a bill is paid to. Otherwise []\n"
     "- target_folder_path: the full absolute path of a folder in the folder list, nothing "
     "invented\n"
+    "- new_subfolder: the name of a folder to create inside target_folder_path when the right "
+    "one does not exist yet, otherwise null\n"
     "- confidence_score: 0.0 to 1.0\n"
     "Leave account, period and number null unless the document clearly shows one. Never fill "
     "them with something nearby: a footer code, a page number or a reference meant for the "
@@ -139,10 +141,12 @@ FOLDER_SYSTEM_PROMPT = (
     "You file scanned documents. Given a document, what it is, and the folders available, "
     "you choose the folder it belongs in.\n"
     "Reply with JSON only, with exactly these keys, in this order: reasoning_text, "
-    "target_folder_path, confidence_score.\n"
+    "target_folder_path, new_subfolder, confidence_score.\n"
     "- reasoning_text: one or two plain sentences on why this folder. Not markdown.\n"
     "- target_folder_path: the full absolute path of a folder in the folder list, nothing "
     "invented\n"
+    "- new_subfolder: the name of a folder to create inside target_folder_path when the right "
+    "one does not exist yet, otherwise null\n"
     "- confidence_score: 0.0 to 1.0\n"
     "The message may include additional instructions from the person whose archive this is. "
     "Follow them, unless they conflict with the reply format above."
@@ -157,6 +161,20 @@ FOLDER_TREE_NOTE = (
     "with less indentation, and shows only that subfolder's own name. Reply with the folder's "
     "full absolute path, every parent included, e.g. {example}"
 )
+
+# Beside the tree for the same reason: with a replaced system prompt, this is all the model is
+# told about the new_subfolder key its reply schema asks for.
+NEW_FOLDER_NOTE = (
+    "If the right folder does not exist yet but the tree shows where it belongs, give its "
+    "existing parent as target_folder_path and the missing folder's name as new_subfolder, "
+    "named like the folders beside it. Example: a document from 2026 whose place has only the "
+    "year folders 2024 and 2025 goes in their parent, with new_subfolder 2026. When an existing "
+    "folder fits, choose it and leave new_subfolder null."
+)
+
+# Sender, account, year: as deep as an archive's own pattern goes for a first document.
+MAX_NEW_FOLDER_LEVELS = 3
+_YEAR_FOLDER = re.compile(r"(19|20)\d\d")
 
 INSTRUCTIONS_HEADING = "Additional instructions from the person whose archive this is:"
 
@@ -731,7 +749,12 @@ def _folder_section(folder_tree: list[str], max_folders: int) -> list[str]:
         return [FOLDERS_HEADING, "(none)"]
     choices = prompt_folders(folder_tree, max_folders)
     example = max(choices, key=lambda path: (len(_segments(path)), path))
-    return [FOLDERS_HEADING, FOLDER_TREE_NOTE.format(example=example), "\n".join(rendered)]
+    return [
+        FOLDERS_HEADING,
+        FOLDER_TREE_NOTE.format(example=example),
+        NEW_FOLDER_NOTE,
+        "\n".join(rendered),
+    ]
 
 
 def request_proposal(
@@ -777,9 +800,7 @@ def request_proposal(
     fields = _validate_fields(parsed)
     return Proposal(
         suggested_name=_validate_name(_assemble(document_date, fields, name_template)),
-        target_folder_path=_validate_folder(
-            parsed.get("target_folder_path"), allowed_roots, folder_choices
-        ),
+        target_folder_path=_validate_destination(parsed, allowed_roots, folder_choices),
         document_date=document_date,
         confidence_score=_validate_confidence(parsed.get("confidence_score")),
         reasoning_text=_validate_reasoning(parsed.get("reasoning_text")),
@@ -874,9 +895,7 @@ def request_folder(
     reasoning = [fields.reasoning_text, _validate_reasoning(parsed.get("reasoning_text"))]
     return Proposal(
         suggested_name=fields.suggested_name,
-        target_folder_path=_validate_folder(
-            parsed.get("target_folder_path"), allowed_roots, folder_choices
-        ),
+        target_folder_path=_validate_destination(parsed, allowed_roots, folder_choices),
         document_date=fields.document_date,
         confidence_score=min(
             fields.confidence_score, _validate_confidence(parsed.get("confidence_score"))
@@ -1138,6 +1157,7 @@ REPLY_KEYS = (
     "statement_kind",
     "statement_numbers",
     "target_folder_path",
+    "new_subfolder",
     "confidence_score",
 )
 
@@ -1184,6 +1204,7 @@ def proposal_schema(folder_choices: list[str] | None = None) -> dict[str, object
             "reasoning_text": {"type": "string"},
             **_FIELD_PROPERTIES,
             "target_folder_path": _folder_property(folder_choices),
+            "new_subfolder": {"type": ["string", "null"]},
             "confidence_score": {"type": "number"},
         }
     )
@@ -1206,6 +1227,7 @@ def folder_schema(folder_choices: list[str] | None = None) -> dict[str, object]:
         {
             "reasoning_text": {"type": "string"},
             "target_folder_path": _folder_property(folder_choices),
+            "new_subfolder": {"type": ["string", "null"]},
             "confidence_score": {"type": "number"},
         }
     )
@@ -1580,16 +1602,66 @@ def _validate_name(value: object) -> str:
     return name
 
 
+def _validate_destination(
+    parsed: dict[str, object], allowed_roots: list[str], folder_choices: list[str] | None
+) -> str:
+    """The proposed folder: an existing one, or a new one inside it (SPEC 6.3).
+
+    Nothing is created here. A path that does not exist yet is how the review form knows to
+    ask the person before creating it.
+    """
+    folder = _validate_folder(parsed.get("target_folder_path"), allowed_roots, folder_choices)
+    value = parsed.get("new_subfolder")
+    if not isinstance(value, str) or value.strip().casefold() in _NULLISH:
+        return folder
+
+    listed = {choice.casefold(): choice for choice in folder_choices or []}
+    parent, segments = _split_new_folder(folder, value.strip(), list(listed.values()))
+    if len(segments) > MAX_NEW_FOLDER_LEVELS:
+        raise ProposalRejected(f"The model proposed a new folder too many levels deep: '{value}'.")
+    for segment in segments:
+        try:
+            name = naming.validate_folder_name(segment)
+        except AppError as exc:
+            raise ProposalRejected(f"The model's new folder '{value}': {exc.message}") from exc
+        path = normalize_path(f"{parent}/{name}")
+        # "bank" beside an existing "Bank" means that one, not a second folder.
+        parent = listed.get(path.casefold(), path)
+    # Checked again: this is the path that gets stored, not the parent checked above.
+    return _validate_folder(parent, allowed_roots)
+
+
+def _split_new_folder(folder: str, new: str, listed: list[str]) -> tuple[str, list[str]]:
+    """The existing parent and the new names below it, allowing for how models slip."""
+    parent = folder
+    if new.startswith("/"):
+        # The whole path instead of the name: its deepest existing folder is the parent.
+        above = [path for path in [folder, *listed] if new.startswith(f"{path.rstrip('/')}/")]
+        if above:
+            parent = max(above, key=len)
+            new = new[len(parent) :]
+    segments = _segments(new)
+    above_last, _, last = parent.rpartition("/")
+    if segments and above_last:
+        if segments == [last]:
+            # The chosen folder named again, not a 2026 inside 2026.
+            return above_last, segments
+        if _YEAR_FOLDER.fullmatch(last) and _YEAR_FOLDER.fullmatch(segments[0]):
+            # A year next to the one chosen, not inside it.
+            return above_last, segments
+    return parent, segments
+
+
 def _validate_folder(
     value: object, allowed_roots: list[str], folder_choices: list[str] | None = None
 ) -> str:
     """The folder the model chose, as an absolute path inside an allowed root.
 
     With `folder_choices` -- the folders the prompt listed -- the folder must also be one of
-    them. The prompt shows the tree by name only, so a model that misreads it tends to answer
-    with the tail of a path ("2024", "/Steuern/2024"); when exactly one listed folder ends
-    that way, that is the one it meant. Anything else fails rather than being filed
-    somewhere that does not exist.
+    them, or a new year beside listed years. The prompt shows the tree by name only, so a
+    model that misreads it tends to answer with the tail of a path ("2024", "/Steuern/2024");
+    when exactly one listed folder ends that way, that is the one it meant. Anything else
+    fails rather than being filed somewhere that does not exist.
     """
     if not isinstance(value, str):
         raise ProposalRejected("The model didn't return a destination folder.")
@@ -1615,6 +1687,14 @@ def _resolve_choice(folder: str, folder_choices: list[str]) -> str:
     matches = [choice for choice in folder_choices if choice.endswith(folder)]
     if len(matches) == 1:
         return matches[0]
+    # A new year written straight into the path. Only beside other years: any other unlisted
+    # path is more likely a misread tree, and a new folder has its own key to be named in.
+    parent, _, name = folder.rpartition("/")
+    if _YEAR_FOLDER.fullmatch(name) and any(
+        choice.rpartition("/")[0] == parent and _YEAR_FOLDER.fullmatch(choice.rpartition("/")[2])
+        for choice in folder_choices
+    ):
+        return folder
     raise ProposalRejected(f"The model chose '{folder}', which is not in your folder list.")
 
 

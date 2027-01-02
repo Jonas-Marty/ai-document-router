@@ -256,6 +256,8 @@ class TestJsonMode:
         assert response_format["type"] == "json_schema"
         schema = response_format["json_schema"]["schema"]
         assert schema["properties"]["target_folder_path"]["enum"] == FOLDERS
+        # A new folder is asked for by name, beside the enum rather than instead of it.
+        assert schema["properties"]["new_subfolder"] == {"type": ["string", "null"]}
         assert schema["additionalProperties"] is False
 
     def test_a_fixed_mode_asks_only_that_way(self) -> None:

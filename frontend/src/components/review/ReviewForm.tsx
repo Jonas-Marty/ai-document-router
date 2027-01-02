@@ -87,15 +87,17 @@ function folderProblemOf(error: unknown, allowedRoots: string[] | undefined): st
   return null;
 }
 
-/** The folders a typed path would need, each new level under the one before, and the button
- * that makes them. Approve waits for this rather than creating them itself, so a typo can't
- * quietly add a folder. */
+/** The folders a typed or AI-suggested path would need, each new level under the one before, and the button
+ * that makes them. Approve waits for this rather than creating them itself, so a typo or a
+ * model's guess can't quietly add a folder. */
 function MissingFolders({
   folders,
+  suggested,
   onCreated,
   onBrowse,
 }: {
   folders: string[];
+  suggested: boolean;
   onCreated: () => void;
   onBrowse: () => void;
 }) {
@@ -110,7 +112,11 @@ function MissingFolders({
       role="status"
       className="space-y-2.5 rounded-lg border border-amber-600/30 bg-amber-50 p-3 text-amber-900 dark:border-amber-400/30 dark:bg-amber-950 dark:text-amber-200"
     >
-      <p className="text-sm font-medium">{count} would need to be created</p>
+      <p className="text-sm font-medium">
+        {suggested
+          ? `The AI suggests ${folders.length === 1 ? "a new folder" : `${folders.length} new folders`}`
+          : `${count} would need to be created`}
+      </p>
       <ul className="space-y-0.5 font-mono text-sm">
         <li className="text-muted-foreground">{existing}</li>
         {folders.map((path, depth) => (
@@ -572,6 +578,7 @@ export function ReviewForm({
         {!folderPickerOpen && !suggestionsShowing && missingFolders.length > 0 && (
           <MissingFolders
             folders={missingFolders}
+            suggested={suggested}
             onCreated={() => folderContext.refetch()}
             onBrowse={() => onFolderPickerOpenChange(true)}
           />

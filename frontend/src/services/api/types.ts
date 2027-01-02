@@ -173,6 +173,7 @@ export type CheckFlag =
   | "missing_title"
   | "missing_date"
   | "unusual_folder"
+  | "new_folder"
   | "name_taken";
 
 export interface InboxCard {
