@@ -393,6 +393,13 @@ class TestNeedsACheck:
         assert self.flags(session, folder=f"{ROOT}/Finance/WIR Bank/2026") == []
         assert self.flags(session, folder=f"{ROOT}/Inbox/2026") == ["unusual_folder"]
 
+    def test_a_folder_outside_todays_roots_is_nobodys_usual_one(self, session: Session) -> None:
+        know(session, "WIR Bank")
+        filed = document(session, "filed.pdf", status=DocumentStatus.moved)
+        file_history(session, filed, "/Old-Archive/WIR Bank", sender="WIR Bank")
+
+        assert self.flags(session, folder=f"{ROOT}/Finance/WIR Bank/2026") == []
+
     def test_a_sender_may_have_several_usual_folders(self, session: Session) -> None:
         know(session, "WIR Bank")
         for folder in (f"{ROOT}/Finance/WIR Bank/2025", f"{ROOT}/Inbox/2024"):

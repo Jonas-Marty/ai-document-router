@@ -215,6 +215,28 @@ def add_document(
 
 
 class TestSimilarEndpoint:
+    @pytest.fixture(autouse=True)
+    def folders(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            settings = signed_in_settings(session)
+            settings.allowed_root_folders = [ROOT]
+            settings.trash_folder_path = "/Trash"
+            settings.watch_folder_path = "/Test-Inbox"
+            session.add(settings)
+            session.commit()
+
+    def test_leaves_out_documents_outside_todays_folders(self, client: TestClient) -> None:
+        """One removed from a former watch folder's queue was named, with a link that failed."""
+        add_document("/Old-Inbox/a.pdf", statement(), status=DocumentStatus.dismissed)
+        add_document("/Old-Inbox/b.pdf", statement())
+        add_document("/Old-Archive/c.pdf", statement(), status=DocumentStatus.moved)
+        trashed = add_document("/Trash/d.pdf", statement(), status=DocumentStatus.trashed)
+        waiting = add_document("/Test-Inbox/e.pdf", statement())
+        document = add_document("/Test-Inbox/new.pdf", statement())
+
+        found = client.get(f"/api/v1/documents/{document}/similar").json()
+        assert {item["id"] for item in found} == {trashed, waiting}
+
     def test_lists_the_filed_document_and_not_another_months(self, client: TestClient) -> None:
         filed = add_document(
             f"{ROOT}/a.pdf",

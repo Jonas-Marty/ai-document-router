@@ -108,3 +108,12 @@ def assert_within_allowed_roots(
     if not any(is_within(root, normalized) for root in permitted):
         raise OutsideAllowedRootsError(f"'{normalized}' is outside the allowed folders.")
     return normalized
+
+
+def is_within_any(roots: Iterable[str], path: str) -> bool:
+    """Whether a stored path lies in one of these folders. Blank ones are unset settings."""
+    try:
+        normalized = normalize_path(path)
+        return any(is_within(normalize_path(root), normalized) for root in roots if root)
+    except ValueError:
+        return False

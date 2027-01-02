@@ -343,7 +343,7 @@ def ingest(
             session, service, app_settings.user_id, file_id, entry.path
         ):
             continue
-        recorded = _record(session, service, app_settings.user_id, entry, watch_folder, file_id)
+        recorded = _record(session, service, app_settings, entry, watch_folder, file_id)
         if recorded is not None:
             document, document_text = recorded
             extracted[document.id] = document_text
@@ -459,12 +459,13 @@ def _reopen(session: Session, document: Document) -> None:
 def _record(
     session: Session,
     service: WebDavService,
-    user_id: str,
+    app_settings: AppSettings,
     entry: WebDavEntry,
     watch_folder: str,
     file_id: str | None,
 ) -> tuple[Document, ExtractedDocument] | None:
     """Download once and derive everything from those bytes."""
+    user_id = app_settings.user_id
     try:
         data = b"".join(service.read_stream(entry.path))
     except AppError as exc:
@@ -505,7 +506,7 @@ def _record(
         return None
 
     # Looked up before the new row exists, so it cannot find itself.
-    earlier = documents.earlier_copy(session, user_id, extracted.content_hash)
+    earlier = documents.earlier_copy(session, app_settings, extracted.content_hash)
 
     now = utc_now()
     document = Document(

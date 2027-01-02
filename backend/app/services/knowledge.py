@@ -27,7 +27,7 @@ from app.models import (
 from app.services import audit, naming
 from app.services.audit import Actor
 from app.services.errors import NotFoundError, ValidationError
-from app.services.paths import is_within, normalize_path
+from app.services.paths import is_within_any
 from app.services.times import to_storage, utc_now
 
 MAX_FILING_RULES = 4000
@@ -452,7 +452,6 @@ def _examples(
 ) -> list[str]:
     if limit <= 0:
         return []
-    current_roots = [normalize_path(root) for root in roots if root]
     excluded = set(exclude_document_ids)
     rows = session.exec(
         select(HistoryEntry, Document, Reading)
@@ -488,7 +487,7 @@ def _examples(
         row
         for row in rows
         if row[1].id not in excluded
-        and _in_roots(row[0].final_folder_path, current_roots)
+        and is_within_any(roots, row[0].final_folder_path)
         and _described_fields(row[0])
     ]
     ordered = sorted(rows, key=lambda row: not related(row[0]))
@@ -505,14 +504,6 @@ def _examples(
         if len(chosen) == limit:
             break
     return [_describe_example(entry, reading) for entry, reading in chosen]
-
-
-def _in_roots(folder: str, roots: Sequence[str]) -> bool:
-    try:
-        path = normalize_path(folder)
-    except ValueError:
-        return False
-    return any(is_within(root, path) for root in roots)
 
 
 def _described_fields(entry: HistoryEntry) -> list[str]:

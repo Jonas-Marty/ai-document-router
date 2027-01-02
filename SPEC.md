@@ -1022,8 +1022,8 @@ back and logged, and the next user's pass runs regardless.
    belongs to a `dismissed` document reopens it (`pending`, proposal kept) instead.
    A new document whose bytes match an earlier document of the same user (its `content_hash`
    or `original_hash`) records it in `same_file_as_id`, preferring one with a ready proposal,
-   then the most recent. That proposal is copied, dated now, and the document is `ready`
-   straight away: no model is called, whether or not `auto_analyse` is on. Re-analyse still
+   then the most recent, and ignoring any outside today's folders (6.2c). That proposal is
+   copied, dated now, and the document is `ready` straight away: no model is called, whether or not `auto_analyse` is on. Re-analyse still
    asks the model. Hashes stay in the app; nothing is sent to or asked of the WebDAV server.
 2. For each queued document with `ocr_status=pending`, produce a searchable copy (6.2a).
 3. For each document with `proposal_status=pending` — only those with `analysis_requested` while
@@ -1091,8 +1091,8 @@ A second scan has other bytes and often a slightly different name, so 6.2 step 1
 it. Two checks do, both without a model, both asked for by the review and neither stored:
 
 - **Text** (`/documents/{id}/similar`). The document's current reading is compared with that of
-  every other document of the same user, whatever its status. They are the same document when
-  they share at least 80% of their words (counted with repeats), or 60% when two or more dates
+  every other document of the same user in today's folders, whatever its status. They are
+  the same document when they share at least 80% of their words (counted with repeats), or 60% when two or more dates
   agree, have at least one date or number of 5+ digits in common, and neither has one that
   contradicts the other's. Two that name themselves differently (receipt, invoice, reminder,
   credit note, offer, order confirmation, delivery note; the first such word among the first 80) never
@@ -1106,6 +1106,11 @@ it. Two checks do, both without a model, both asked for by the review and neithe
   read: the same leading date, the sender in the name, a further word or number in common and
   no contradicting numbers. Files whose text is known are left to the text check. A folder
   outside the allowed roots, missing or unreachable gives an empty list, not an error.
+
+**Today's folders** are the allowed roots, the trash folder and the watch folder. A document last
+seen anywhere else (left in a former watch folder or an archive that is no longer a root) is
+compared with nothing and named in no note, `same_file_as` included: the app may not open it.
+Nothing is deleted, so it counts again when its folder is set again.
 
 A document whose scan reads as nothing cannot be checked, and one whose date was misread is missed.
 
@@ -1452,7 +1457,8 @@ gets only `missing_date`:
 - `new_sender`: no known sender (6.3c) has that short name or alias, normalised.
 - `new_account`: the sender is known and the account's key matches none of its accounts;
   `near_match_account` instead when one is within two edits — likely a misread digit.
-- `unusual_folder`: folder patterns come from approved, not reverted documents with fields:
+- `unusual_folder`: folder patterns come from approved, not reverted documents with fields,
+  filed inside today's `allowed_root_folders`:
   the folder with every year segment (1900–2099) replaced by `{year}`. Compared against the
   patterns of the same sender and account when that pair has any, else of the sender. A
   sender with no approved documents gets no flag; one occurrence makes a pattern usual.

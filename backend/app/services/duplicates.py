@@ -1,4 +1,4 @@
-"""Finding a document that was scanned before (SPEC 6.2b).
+"""Finding a document that was scanned before (SPEC 6.2c).
 
 A second scan has other bytes and often a slightly different proposed name, so neither the
 hash nor the name finds it. Its text does: nearly the same words. Similar words alone are not
@@ -27,6 +27,7 @@ from app.models import (
     Reading,
 )
 from app.schemas import SimilarDocumentRead
+from app.services import settings as settings_service
 from app.services.errors import AppError
 from app.services.folders import viewable_type
 from app.services.knowledge import normalise
@@ -228,11 +229,13 @@ def find_by_text(session: Session, document: Document) -> list[SimilarDocumentRe
 
     The same bytes count whatever was read: a model reads one file differently each time, and
     documents from before that was checked at ingest have no same_file_as. The document that
-    same_file_as does name is left out, since the review already shows it.
+    same_file_as does name is left out, since the review already shows it. So is one outside
+    today's folders: the app cannot open it, and it belongs to a setup the owner moved away from.
     """
     reading = session.get(Reading, document.reading_id) if document.reading_id else None
     if reading is None:
         return []
+    app_settings = settings_service.get_settings(session, document.user_id)
     wanted = fingerprint(reading.text)
     hashes = _hashes(document)
     rows = session.exec(
@@ -248,7 +251,8 @@ def find_by_text(session: Session, document: Document) -> list[SimilarDocumentRe
     return [
         _describe(session, other)
         for other, text in rows
-        if hashes & _hashes(other) or same_text(wanted, fingerprint(text))
+        if settings_service.in_current_folders(app_settings, other.webdav_path)
+        and (hashes & _hashes(other) or same_text(wanted, fingerprint(text)))
     ]
 
 

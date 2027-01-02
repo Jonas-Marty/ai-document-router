@@ -329,6 +329,26 @@ class TestIngest:
             is None
         )
 
+    def test_an_identical_file_outside_todays_folders_is_not_reused(
+        self, session: Session, app_settings: AppSettings
+    ) -> None:
+        body = pdf_with_text("same")
+        earlier = self._filed_earlier(session, body)
+        earlier.webdav_path = "/Old-Inbox/scan-old.pdf"
+        earlier.status = DocumentStatus.dismissed
+        session.commit()
+
+        added = poller.ingest(
+            session,
+            FakeService([entry("again.pdf")], bodies={"/Test-Inbox/again.pdf": body}),  # type: ignore[arg-type]
+            app_settings,
+        )
+
+        document = session.get(Document, next(iter(added)))
+        assert document is not None
+        assert document.same_file_as_id is None
+        assert document.proposal_status is not ProposalStatus.ready
+
     def test_another_users_identical_file_is_not_reused(
         self, session: Session, app_settings: AppSettings
     ) -> None:

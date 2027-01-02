@@ -54,7 +54,7 @@ from app.services.extraction import (
     extension_of,
     open_pdf,
 )
-from app.services.paths import is_within, normalize_path
+from app.services.paths import is_within, is_within_any, normalize_path
 from app.services.webdav import WebDavService, parent_of
 
 logger = logging.getLogger(__name__)
@@ -272,7 +272,7 @@ def page(
         cards = [card for card in cards if card.folder == folder]
 
     if group is Group.ready:
-        checks = Checks.load(session, user_id)
+        checks = Checks.load(session, settings.get_settings(session, user_id))
         for card in cards:
             card.flags = checks.flags(card)
     cards = _sorted(cards, sort)
@@ -436,7 +436,8 @@ class Checks:
     account_folders: dict[tuple[str, str], set[str]]
 
     @classmethod
-    def load(cls, session: Session, user_id: str) -> "Checks":
+    def load(cls, session: Session, app_settings: AppSettings) -> "Checks":
+        user_id = app_settings.user_id
         sender_ids: dict[str, str] = {}
         for known in session.exec(select(KnownSender).where(KnownSender.user_id == user_id)):
             for written in (known.short_name, *known.aliases):
@@ -457,7 +458,11 @@ class Checks:
         for entry in filed:
             fields = entry.name_fields or {}
             sender = _text(fields.get("sender"))
-            if not sender:
+            # A folder outside today's roots belongs to a setup the owner moved away from: with
+            # only that as "usual", every right folder would be flagged.
+            if not sender or not is_within_any(
+                app_settings.allowed_root_folders, entry.final_folder_path
+            ):
                 continue
             pattern = folder_pattern(entry.final_folder_path)
             sender_key = knowledge.normalise(sender)
