@@ -1506,8 +1506,10 @@ the review suggests the transaction a document belongs to and approve links the 
   tab (`<base_url>/edit/<id>`) without choosing it.
 - **Creating.** With no exact match and nothing chosen, "Create in Cash-Flow" opens
   `<base_url>/add` in a new tab, filled in with the amount, the document date, the file name
-  without its date as the description, and the sender as a tag (`#sender` in the note, which is
-  where Cash-Flow keeps tags). Nothing is booked until it is saved there. Saving closes that tab and
+  without its date, period and number as the description, and the period, the number and the
+  sender as a tag in the note (`2026.10, 4711 #sender`; the note is where Cash-Flow keeps
+  tags). A hand-written name is used whole, without its leading date, and the note then has
+  only the tag. Nothing is booked until it is saved there. Saving closes that tab and
   reports the new transaction to the review (`postMessage`, accepted only from `base_url`'s
   origin and for the document on screen), which looks it up and chooses it; it is linked on
   Approve like any other. When the browser cannot do that, returning to the review asks for

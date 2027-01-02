@@ -127,20 +127,33 @@ export function effectiveName(
   return values.handWritten ? values.name : assembleName(values.documentDate, values, template);
 }
 
-/** The name without its date: what a transaction created for the document is called, since
- * the transaction has a date of its own. */
-export function nameWithoutDate(
+/** What a transaction created for the document is called and has in its note. The description
+ * is the name without its date, since the transaction has one of its own, and without the
+ * period and number, which go to the note: bills that recur then share one description. A
+ * hand-written name stays whole: the fields are not used then, so nothing says which part of
+ * it is which. */
+export function transactionTextFor(
   values: ReviewFormValues,
   template: readonly TemplateField[] = DEFAULT_TEMPLATE,
-): string {
-  if (!values.handWritten) {
-    return assembleName(
+): { description: string; note: string } {
+  if (values.handWritten) {
+    return {
+      description: values.name.replace(/^\s*\d{4}([.\-_]?)\d{2}\1\d{2}(?!\d)[\s._-]*/, "").trim(),
+      note: "",
+    };
+  }
+  const inNote = template.filter((key) => key === "period" || key === "number");
+  return {
+    description: assembleName(
       "",
       values,
-      template.filter((key) => key !== "date"),
-    );
-  }
-  return values.name.replace(/^\s*\d{4}([.\-_]?)\d{2}\1\d{2}(?!\d)[\s._-]*/, "").trim();
+      template.filter((key) => key !== "date" && key !== "period" && key !== "number"),
+    ),
+    note: inNote
+      .map((key) => values[key].trim())
+      .filter(Boolean)
+      .join(", "),
+  };
 }
 
 /** The form as a proposal fills it. A proposal from before name fields existed opens

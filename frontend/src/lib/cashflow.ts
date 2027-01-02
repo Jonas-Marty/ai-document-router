@@ -62,16 +62,24 @@ export function senderTag(sender: string): string | null {
 }
 
 /** Cash-Flow's form for a new transaction, filled in from the document. It has no field for
- * tags: it reads them out of the note. Nothing is booked until the form is saved there. */
+ * tags: it reads them out of the note, which also takes the given text, without any
+ * "#" of its own, which would make it a tag. Nothing is booked until the form is saved there. */
 export function newTransactionUrl(
   baseUrl: string,
-  prefill: { amount: string; description: string; sender: string; documentDate: string | null },
+  prefill: {
+    amount: string;
+    description: string;
+    note: string;
+    sender: string;
+    documentDate: string | null;
+  },
   returnTo: { origin: string; documentId: string },
 ): string {
   const params = new URLSearchParams({ type: "expense", amount: prefill.amount });
   if (prefill.description) params.set("description", prefill.description);
-  const tag = senderTag(prefill.sender);
-  if (tag) params.set("note", tag);
+  const text = prefill.note.replaceAll("#", "").trim();
+  const note = [text, senderTag(prefill.sender)].filter(Boolean).join(" ");
+  if (note) params.set("note", note);
   if (prefill.documentDate) params.set("occurred_on", prefill.documentDate);
   params.set("return_to", returnTo.origin);
   params.set("return_ref", returnTo.documentId);

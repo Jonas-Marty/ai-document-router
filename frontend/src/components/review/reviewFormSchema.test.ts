@@ -6,11 +6,11 @@ import {
   effectiveName,
   formValuesFor,
   makeReviewFormSchema,
-  nameWithoutDate,
   parseAmount,
   type ReviewFormValues,
   rememberPrompts,
   reviewFormSchema,
+  transactionTextFor,
 } from "./reviewFormSchema";
 
 // Exercises the schema through the exact resolver react-hook-form calls, not just
@@ -286,11 +286,22 @@ describe("payment and the Cash-Flow link", () => {
   });
 });
 
-describe("nameWithoutDate", () => {
-  it("joins every field but the date, in the owner's order", () => {
+describe("transactionTextFor", () => {
+  it("takes the date, the period and the number out of the name, in the owner's order", () => {
     const form = values({ sender: "Swisscom", account: "", title: "Rechnung", number: "42" });
-    expect(nameWithoutDate(form)).toBe("Swisscom Rechnung 42");
-    expect(nameWithoutDate(form, ["title", "date", "sender"])).toBe("Rechnung Swisscom");
+    form.period = "2026.10";
+    expect(transactionTextFor(form)).toEqual({
+      description: "Swisscom Rechnung",
+      note: "2026.10, 42",
+    });
+    expect(transactionTextFor(form, ["number", "title", "period", "sender"])).toEqual({
+      description: "Rechnung Swisscom",
+      note: "42, 2026.10",
+    });
+    expect(transactionTextFor(form, ["title", "date", "sender"])).toEqual({
+      description: "Rechnung Swisscom",
+      note: "",
+    });
   });
 
   it.each([
@@ -300,6 +311,9 @@ describe("nameWithoutDate", () => {
     ["2026 Steuern", "2026 Steuern"],
     ["202605134 Beleg", "202605134 Beleg"],
   ])("takes the leading date off the hand-written name %j", (name, expected) => {
-    expect(nameWithoutDate(values({ handWritten: true, name }))).toBe(expected);
+    expect(transactionTextFor(values({ handWritten: true, name, number: "42" }))).toEqual({
+      description: expected,
+      note: "",
+    });
   });
 });
