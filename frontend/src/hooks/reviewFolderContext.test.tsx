@@ -26,6 +26,7 @@ function folderContextOf(path: string): FolderContext {
     exists: true,
     missing_folders: [],
     siblings: [],
+    similar: [],
     total_file_count: 0,
     filename_collision: false,
   };

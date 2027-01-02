@@ -522,10 +522,15 @@ export interface SiblingFile {
   size_bytes: number;
 }
 
+export interface SimilarFile extends SiblingFile {
+  alike_count: number;          // files named the same apart from dates and numbers
+}
+
 export interface FolderContext {
   path: string;
   exists: boolean;
   siblings: SiblingFile[];      // newest first, max 5
+  similar: SimilarFile[];       // names like the queried filename, closest first, max 5
   total_file_count: number;
   filename_collision: boolean;  // true if the queried filename already exists there
 }
@@ -907,7 +912,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/folders/tree?path=/&depth=1` | — | `FolderNode[]` |
 | POST | `/folders` | `{ parent_path, name }` | `FolderNode` |
 | GET | `/folders/file?path=..` | — | a PDF or image inside the allowed roots, streamed inline; its type comes from the extension, any other is 422 |
-| GET | `/folders/context?path=..&filename=..&all=` | — | `FolderContext` — the 5 newest files; with `all=true` every file, newest first, at most 2000 |
+| GET | `/folders/context?path=..&filename=..&all=` | — | `FolderContext` — the 5 newest files, and with `filename` the similar names (8.3 item 6); with `all=true` every file, newest first, at most 2000 |
 | POST | `/history/{id}/revert` | — | `{ history_entry, document }` |
 | GET | `/audit?limit=50&cursor=..&category=..` | — | `AuditPage`, newest first — the caller's own events; `category` is `documents` \| `ai` \| `settings` \| `auth` |
 | GET | `/audit/usage?days=30` | — | `AuditUsage` — tokens spent in the window, the caller's own |
@@ -1895,6 +1900,11 @@ Always on white, whatever the theme. No paging, zoom or field highlights.
    Re-fetches with a 300 ms debounce whenever the target folder changes; it must always show
    the *currently selected* folder, not the AI's original suggestion. This block is the
    reason the app exists.
+   Above it, **Similar names in this folder**: up to 5 names from the whole folder that share at
+   least half their letters with the name being written, in words spelled the same or nearly so,
+   or start with the same word, mostly the sender (`services/similar_names.py`), closest first and never truncated. Dates and numbers are
+   ignored; names that differ only in those are one row, the newest, with "12 files like this".
+   Follows the name as well as the folder. Nothing is shown when there are none.
 7. Actions: `Approve & move` (primary) · `Later` (secondary) · `Move to trash`
    (destructive ghost).
 

@@ -106,6 +106,7 @@ function folderContextOf(overrides: Partial<FolderContext> = {}): FolderContext 
     exists: true,
     missing_folders: [],
     siblings: [],
+    similar: [],
     total_file_count: 0,
     filename_collision: false,
     ...overrides,
@@ -854,6 +855,39 @@ describe("ReviewForm", () => {
     await user.click(screen.getByText(/show the pattern/i));
     expect(screen.getByText("Expected YYYY.MM.DD prefix")).toBeVisible();
     expect(nameInput).toBeEnabled();
+  });
+
+  it("lists similar names apart from the newest files, and nothing when there are none", async () => {
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(
+      folderContextOf({
+        similar: [
+          {
+            filename: "2026.01.01 Sunrize Rechnung.pdf",
+            created_at: null,
+            size_bytes: 100,
+            alike_count: 1,
+          },
+          {
+            filename: "2025.12.01 Sunrise Rechnung.pdf",
+            created_at: null,
+            size_bytes: 100,
+            alike_count: 12,
+          },
+        ],
+      }),
+    );
+    vi.mocked(apiClient.getSettings).mockResolvedValue(emptySettings);
+    const { unmount } = render(<Harness document={baseDocument} />);
+
+    const section = await screen.findByRole("region", { name: "Similar names in this folder" });
+    expect(section).toHaveTextContent("2026.01.01 Sunrize Rechnung.pdf");
+    expect(section).toHaveTextContent("12 files like this");
+    unmount();
+
+    vi.mocked(apiClient.getFolderContext).mockResolvedValue(folderContextOf());
+    render(<Harness document={baseDocument} />);
+    expect(await screen.findByText("This folder is empty.")).toBeInTheDocument();
+    expect(screen.queryByText("Similar names in this folder")).not.toBeInTheDocument();
   });
 
   it("renders siblings from the shared folder context query, not a second fetch", async () => {

@@ -34,7 +34,7 @@ import { ExtractedText } from "./ExtractedText";
 import { FolderPathInput } from "./FolderPathInput";
 import { RescanNotes } from "./RescanNotes";
 import { effectiveName, type ReviewFormValues, rememberPrompts } from "./reviewFormSchema";
-import { SiblingList } from "./SiblingList";
+import { SiblingList, SimilarNames } from "./SiblingList";
 import { StatementPanel } from "./StatementPanel";
 
 export interface ReviewFormProps {
@@ -584,6 +584,8 @@ export function ReviewForm({
 
       {producedBy}
       <ExtractedText document={document} />
+
+      {context && <SimilarNames files={context.similar} />}
 
       <div className="space-y-1.5">
         <Label>Files already in this folder</Label>
