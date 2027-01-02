@@ -450,6 +450,12 @@ class TestNeedsACheck:
         webdav.list_error = NotFoundError("no such folder")
 
         assert ready_page(session, webdav).items[0].flags == ["new_folder"]
+        # Unreachable is not the same as missing.
+        webdav.list_error = WebDAVUnreachable("down")
+        assert ready_page(session, webdav).items[0].flags == []
+        webdav.list_error = None
+        webdav.listings[f"{ROOT}/Bank/2026"] = []
+        assert ready_page(session, webdav).items[0].flags == []
 
 
 class TestThumbnail:
