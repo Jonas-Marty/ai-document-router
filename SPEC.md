@@ -1900,7 +1900,7 @@ Always on white, whatever the theme. No paging, zoom or field highlights.
    Re-fetches with a 300 ms debounce whenever the target folder changes; it must always show
    the *currently selected* folder, not the AI's original suggestion. This block is the
    reason the app exists.
-   Above it, **Similar names in this folder**: up to 5 names from the whole folder that share at
+   Above it, **Similar names in this folder**: up to 5 names from the folder (its newest 2000 files) that share at
    least half their letters with the name being written, in words spelled the same or nearly so,
    or start with the same word, mostly the sender (`services/similar_names.py`), closest first and never truncated. Dates and numbers are
    ignored; names that differ only in those are one row, the newest, with "12 files like this".

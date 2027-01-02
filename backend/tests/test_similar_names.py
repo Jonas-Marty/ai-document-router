@@ -51,3 +51,9 @@ def test_accents_match_however_they_are_encoded() -> None:
 def test_leaves_out_the_same_name_and_answers_an_empty_one() -> None:
     assert found("a name.pdf", "a name.pdf") == []
     assert found(".pdf", "a name.pdf") == []
+
+
+def test_compares_only_the_newest_files_of_a_huge_folder() -> None:
+    others = [f"Other {n}.pdf" for n in range(similar_names.MAX_COMPARED - 1)]
+    near, beyond = "2025 Sunrise.pdf", "2024 Sunrize.pdf"
+    assert found("2026 Sunrise.pdf", *others, near, beyond) == [(near, 1)]

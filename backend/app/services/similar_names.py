@@ -9,11 +9,14 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from itertools import islice
 
 from app.services.extraction import extension_of
 from app.services.webdav import WebDavEntry
 
 MAX_SIMILAR = 5
+# The newest files compared: this runs whenever the name changes, so the work needs a bound.
+MAX_COMPARED = 2000
 # Half the letters in common. A name starting with the same word, mostly the sender, counts
 # whatever follows: another kind of document still shows how the sender is spelled.
 MIN_SCORE = 0.5
@@ -37,7 +40,7 @@ def find(filename: str, newest_first: Iterable[WebDavEntry]) -> list[SimilarName
         return []
 
     spellings: dict[str, list[WebDavEntry]] = {}
-    for entry in newest_first:
+    for entry in islice(newest_first, MAX_COMPARED):
         # The same name is a collision, which the form already reports.
         if entry.name != filename:
             spellings.setdefault(_spelling(entry.name), []).append(entry)
@@ -73,7 +76,7 @@ def _words(filename: str) -> list[str]:
 
 
 def _same_start(wanted: list[str], other: list[str]) -> bool:
-    return bool(other) and SequenceMatcher(None, wanted[0], other[0]).ratio() >= MIN_WORD_RATIO
+    return bool(other) and _ratio(wanted[0], other[0], MIN_WORD_RATIO) > 0
 
 
 def _score(
@@ -85,7 +88,7 @@ def _score(
 
     def ratio(a: str, b: str) -> float:
         if (a, b) not in known_ratios:
-            known_ratios[a, b] = 1.0 if a == b else SequenceMatcher(None, a, b).ratio()
+            known_ratios[a, b] = _ratio(a, b, MIN_WORD_RATIO)
         return known_ratios[a, b]
 
     def shared(words: list[str], others: list[str], *, swap: bool) -> float:
@@ -98,10 +101,18 @@ def _score(
 
     letters = sum(map(len, wanted)) + sum(map(len, other))
     score = (shared(wanted, other, swap=False) + shared(other, wanted, swap=True)) / letters
-    joined = SequenceMatcher(None, "".join(wanted), "".join(other))
-    # The cheap upper bounds first: a folder can hold thousands of names.
-    if joined.real_quick_ratio() >= MIN_JOINED_RATIO and joined.quick_ratio() >= MIN_JOINED_RATIO:
-        whole = joined.ratio()
-        if whole >= MIN_JOINED_RATIO:
-            score = max(score, whole)
-    return score
+    return max(score, _ratio("".join(wanted), "".join(other), MIN_JOINED_RATIO))
+
+
+def _ratio(a: str, b: str, minimum: float) -> float:
+    """How alike two strings are, or 0 below `minimum`."""
+    if a == b:
+        return 1.0
+    # Lengths alone rule out many pairs, before the matcher's costly setup.
+    if 2 * min(len(a), len(b)) < minimum * (len(a) + len(b)):
+        return 0.0
+    matcher = SequenceMatcher(None, a, b)
+    if matcher.quick_ratio() < minimum:
+        return 0.0
+    ratio = matcher.ratio()
+    return ratio if ratio >= minimum else 0.0
