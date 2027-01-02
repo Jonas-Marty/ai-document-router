@@ -31,7 +31,7 @@ import type {
   CashflowTransaction,
 } from "@/services/api/types";
 import { CashflowSearch, documentWindow } from "./CashflowSearch";
-import { nameWithoutDate, parseAmount, type ReviewFormValues } from "./reviewFormSchema";
+import { parseAmount, type ReviewFormValues, transactionTextFor } from "./reviewFormSchema";
 
 /** The amount and due date the analysis read. Shown only with Cash-Flow connected: they feed
  * its suggestions and are never part of the name. */
@@ -241,7 +241,7 @@ export function CashflowPanel({
           baseUrl,
           {
             amount: params.amount,
-            description: nameWithoutDate(values, template),
+            ...transactionTextFor(values, template),
             sender,
             documentDate: isIsoDate(values.documentDate) ? values.documentDate : null,
           },
