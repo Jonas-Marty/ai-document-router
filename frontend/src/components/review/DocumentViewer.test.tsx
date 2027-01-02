@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render as renderBare, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,9 +47,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function render(ui: ReactNode) {
+  const client = new QueryClient();
+  return renderBare(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
 const props = {
   documentId: "doc-1",
   filename: "invoice.pdf",
+  nextcloudUrl: "https://cloud.example.com/f/42",
   mimeType: "application/pdf",
   fileSizeBytes: 12_345,
   pageCount: 2,

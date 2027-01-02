@@ -29,6 +29,7 @@ from app.models import (
 from app.schemas import CashflowConnectionWrite, CashflowSettingsWrite
 from app.services import ai, crypto
 from app.services import cashflow as cashflow_service
+from app.services import documents as documents_service
 from app.services.audit import Actor
 from app.services.cashflow import CashflowError, DocumentFacts
 from app.services.errors import NotFoundError, ValidationError
@@ -586,7 +587,7 @@ class TestLinking:
         assert keys[0].startswith("path:") and len(keys[0]) <= 100
 
     def test_without_a_file_id_it_links_the_folder_view(self) -> None:
-        url = cashflow_service.nextcloud_link(NEXTCLOUD, "/Finance/a b.pdf", None)
+        url = documents_service.nextcloud_link(NEXTCLOUD, "/Finance/a b.pdf", None)
         assert url == "https://cloud.example.com/apps/files/?dir=%2FFinance&scrollto=a%20b.pdf"
 
     def test_only_a_filed_document_can_be_linked(

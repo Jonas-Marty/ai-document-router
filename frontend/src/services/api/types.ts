@@ -95,6 +95,8 @@ export interface Document {
   last_filed: LastFiled | null;
   // An earlier document with exactly these bytes; its proposal was reused if it had one.
   same_file_as: SameFile | null;
+  // Its page in Nextcloud; null when the file is gone or the server isn't a Nextcloud.
+  nextcloud_url: string | null;
 }
 
 export interface SameFile {

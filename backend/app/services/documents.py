@@ -1,5 +1,7 @@
 """Reading documents and asking for a fresh analysis."""
 
+from urllib.parse import quote
+
 from sqlmodel import Session, col, or_, select
 
 from app.models import (
@@ -66,6 +68,34 @@ def searchable_copy(document: Document) -> bytes | None:
     if document.ocr_status is not OcrStatus.ready:
         return None
     return searchable.load(document.content_hash)
+
+
+def nextcloud_link(webdav_base_url: str, path: str, file_id: str | None) -> str:
+    """A file's page in Nextcloud, built as Cash-Flow builds its own: the /f/<fileid>
+    permalink, which survives renames, else the folder view."""
+    base = webdav_base_url.split("/remote.php", 1)[0].rstrip("/")
+    if file_id:
+        return f"{base}/f/{quote(file_id, safe='')}"
+    folder, _, name = path.rpartition("/")
+    return f"{base}/apps/files/?dir={quote(folder or '/', safe='')}&scrollto={quote(name, safe='')}"
+
+
+def nextcloud_url(session: Session, document: Document) -> str | None:
+    """Where to open the document in Nextcloud. None when there is nothing to open there: the
+    file is gone, or the server is not addressed as a Nextcloud."""
+    base = settings_service.get_settings(session, document.user_id).webdav_base_url or ""
+    if document.gone_since is not None or "/remote.php" not in base:
+        return None
+    return nextcloud_link(base, document.webdav_path, document.file_id)
+
+
+def local_open_url(session: Session, webdav: WebDavService, document: Document) -> str:
+    """A one-time link that has the Nextcloud desktop client open its synced copy."""
+    # The client looks the file up by path, so the path must be today's.
+    locate.follow(session, webdav, document)
+    if document.gone_since is not None:
+        raise NotFoundError("This file is no longer in Nextcloud.")
+    return webdav.local_open_url(document.webdav_path)
 
 
 def read_email(session: Session, webdav: WebDavService, document: Document) -> EmailRead:
@@ -260,6 +290,7 @@ def to_read_schema(session: Session, document: Document) -> DocumentRead:
         configuration_name=picked.name if picked and picked.user_id == document.user_id else None,
         last_filed=last_filed(session, document),
         same_file_as=same_file_as(session, document),
+        nextcloud_url=nextcloud_url(session, document),
     )
 
 
