@@ -122,6 +122,9 @@ function mockApi(health: () => Response, auth: unknown = SIGNED_IN, authStatus =
         ]),
       );
     }
+    if (url.includes("/settings/agent-tokens")) {
+      return Promise.resolve(healthResponse({ mcp_url: "", tokens: [] }));
+    }
     if (url.includes("/settings")) {
       return Promise.resolve(
         healthResponse({

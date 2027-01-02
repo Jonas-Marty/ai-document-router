@@ -154,6 +154,30 @@ the app in Authentik, by binding a group or policy to the application.
 Other providers implementing OIDC discovery should work, but Authentik is the one this was
 built against.
 
+### Your own AI agent
+
+Your agent, such as OpenCode, can upload documents, correct the suggested name and folder, file
+them, and link them to a Cash-Flow transaction.
+
+1. In **Settings → Agent access**, press **New token**, name it, and choose what it may do.
+2. Run the command shown there on the computer your agent runs on. For OpenCode that is:
+
+   ```bash
+   opencode mcp add document-router --url https://your-host/api/v1/mcp --header "Authorization=Bearer adr_…"
+   ```
+
+   It stores the token in OpenCode's own config file. Any other MCP client that speaks
+   Streamable HTTP works with the same URL and header.
+3. Check it with `opencode mcp list`, then ask for example: *"File ~/Downloads/invoice.pdf in the
+   document router. Book it in Cash-Flow first and link the two."*
+
+The agent uploads with a one-time `curl` command, so it needs to be allowed to run `curl`, and
+`APP_BASE_URL` must be the address this app has for that computer. Linking needs the Cash-Flow
+connection in Settings, and a booked transaction: an entry still in Pending can't be linked.
+
+Everything it does shows in Activity as "you via OpenCode", and a filing can be undone in Done.
+Revoking the token in Settings ends its access at once.
+
 ### Rotating SECRET_KEY
 
 `SECRET_KEY` is the Fernet key that encrypts every user's Nextcloud app password and AI API

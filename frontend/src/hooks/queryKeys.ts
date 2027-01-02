@@ -39,6 +39,7 @@ export const queryKeys = {
   settings: ["settings"] as const,
   nextcloud: ["settings", "nextcloud"] as const,
   cashflowSettings: ["settings", "cashflow"] as const,
+  agentTokens: ["settings", "agent-tokens"] as const,
   // Prefix of every Cash-Flow read, for refetching them all after the connection changes.
   cashflow: ["cashflow"] as const,
   cashflowAccounts: ["cashflow", "accounts"] as const,

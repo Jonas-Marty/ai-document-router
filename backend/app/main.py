@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import db, log
+from app.api import agent as agent_api
 from app.api import ai as ai_api
 from app.api import audit as audit_api
 from app.api import auth as auth_api
@@ -128,4 +129,5 @@ app.include_router(cashflow_api.router, prefix="/api/v1")
 app.include_router(folders_api.router, prefix="/api/v1")
 app.include_router(history_api.router, prefix="/api/v1")
 app.include_router(audit_api.router, prefix="/api/v1")
+app.include_router(agent_api.router, prefix="/api/v1")
 app.include_router(metrics_api.router, prefix="/api/v1")

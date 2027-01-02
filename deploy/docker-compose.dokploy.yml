@@ -58,6 +58,7 @@ services:
       # One JSON object per line, so Dokploy's log view and any collector can parse it.
       LOG_FORMAT: ${LOG_FORMAT:-json}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-50000000}
       # Empty keeps /api/v1/metrics switched off. See the README's Monitoring section.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # nginx serves the bundle and proxies /api on the same origin, so the browser never

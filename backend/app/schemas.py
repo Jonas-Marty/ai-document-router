@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_serializer
 
 from app.models import (
+    AgentAccess,
     AiJsonMode,
     AiThinking,
     AuditEvent,
@@ -812,6 +813,37 @@ class CashflowCandidatesResponse(BaseModel):
 class CashflowLinkRequest(BaseModel):
     transaction_id: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
+
+
+class AgentTokenWrite(BaseModel):
+    name: str = Field(max_length=200)
+    access: AgentAccess
+    # None: until it is revoked.
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class AgentTokenRead(BaseModel):
+    id: str
+    name: str
+    access: AgentAccess
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+
+    @field_serializer("created_at", "expires_at", "last_used_at")
+    def _serialize_times(self, value: datetime | None) -> str | None:
+        return from_storage(value).isoformat() if value else None
+
+
+class AgentTokensRead(BaseModel):
+    # Built from APP_BASE_URL, like the upload command an agent is given.
+    mcp_url: str
+    tokens: list[AgentTokenRead]
+
+
+class AgentTokenCreated(AgentTokenRead):
+    # The only time the token is returned; the database has just its hash.
+    token: str
 
 
 class AuditEventRead(BaseModel):

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { AgentSection } from "@/components/settings/AgentSection";
 import { AiEndpointsSection } from "@/components/settings/AiEndpointsSection";
 import { AnalysisSection } from "@/components/settings/AnalysisSection";
 import { CashflowSection } from "@/components/settings/CashflowSection";
@@ -21,7 +22,8 @@ type SectionName =
   | "endpoints"
   | "analysis"
   | "ocr"
-  | "display";
+  | "display"
+  | "agent";
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -34,6 +36,7 @@ export default function SettingsPage() {
     analysis: false,
     ocr: false,
     display: false,
+    agent: false,
   });
 
   const anyDirty = Object.values(dirtySections).some(Boolean);
@@ -73,6 +76,11 @@ export default function SettingsPage() {
     [],
   );
 
+  const onAgentDirtyChange = useCallback(
+    (dirty: boolean) => setDirtySections((prev) => ({ ...prev, agent: dirty })),
+    [],
+  );
+
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <h1 className="text-lg font-semibold">Settings</h1>
@@ -96,6 +104,7 @@ export default function SettingsPage() {
           <AnalysisSection settings={settings.data} onDirtyChange={onAnalysisDirtyChange} />
           <OcrSection settings={settings.data} onDirtyChange={onOcrDirtyChange} />
           <DisplaySection settings={settings.data} onDirtyChange={onDisplayDirtyChange} />
+          <AgentSection onDirtyChange={onAgentDirtyChange} />
         </>
       ) : null}
     </div>

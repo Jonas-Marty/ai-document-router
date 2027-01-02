@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     # a re-render, so unlike the OCR cache nothing depends on them surviving.
     thumbnail_cache_dir: str = "./data/thumbnails"
 
+    # --- agents -------------------------------------------------------------
+    # The largest document an agent may upload. nginx has its own limit for that path, which
+    # must stay above this one (deploy/nginx.conf).
+    upload_max_bytes: int = 50_000_000
+
     # --- audit --------------------------------------------------------------
     # How long the audit log keeps events. A year covers "what happened to that invoice in
     # spring"; 0 keeps everything. Pruned on each poller tick.

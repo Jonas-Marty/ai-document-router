@@ -43,7 +43,7 @@ from app.services import (
 from app.services import settings as settings_service
 from app.services.documents import QUEUED_STATUSES
 from app.services.errors import AppError, ValidationError, WebDAVConflict
-from app.services.extraction import ExtractedDocument
+from app.services.extraction import ExtractedDocument, extension_of
 from app.services.paths import is_within, normalize_path
 from app.services.times import to_storage, utc_now
 from app.services.webdav import WebDavEntry, WebDavService, build_client, parent_of
@@ -254,6 +254,135 @@ def check_now(session: Session, service: WebDavService, app_settings: AppSetting
     return CheckResult(
         found=len(after - before), gone=len(before.intersection(gone)), arriving=len(arriving)
     )
+
+
+def take_in(
+    session: Session,
+    service: WebDavService,
+    app_settings: AppSettings,
+    filename: str,
+    data: bytes,
+    *,
+    actor: audit.Actor,
+) -> tuple[Document, bool]:
+    """Put an uploaded file in the watch folder and record it at once, analysis requested.
+
+    Recorded here rather than left to the next tick, so the uploader gets the document's id
+    to ask about; the age check that guards against half-written scans has nothing to guard
+    here. Returns the document and whether it is new: the same bytes already waiting or filed
+    are answered with that document instead of a second copy.
+    """
+    watch_folder = app_settings.watch_folder_path
+    if not watch_folder:
+        raise ValidationError("Set a watch folder in Settings first.")
+    user_id = app_settings.user_id
+    with _ingest_lock(user_id):
+        known = _still_here(session, service, app_settings, extraction.sha256(data))
+        if known is not None:
+            _request_analysis(session, known)
+            kick()
+            return known, False
+
+        path = _free_path(session, service, user_id, watch_folder, filename)
+        service.create(path, data, extraction.guess_mime_type(filename))
+        entry = service.stat(path)
+        try:
+            file_id = service.file_id(path)
+        except AppError as exc:
+            # locate finds ids later; the upload itself has succeeded.
+            logger.debug("No file id for %s this time: %s", path, exc.message)
+            file_id = None
+        _record(session, service, app_settings, entry, watch_folder, file_id)
+        # Read back rather than taken from _record: a file that was deleted while it waited
+        # and is uploaded again continues its old document.
+        document = session.exec(
+            select(Document).where(
+                Document.user_id == user_id,
+                Document.webdav_path == path,
+                col(Document.gone_since).is_(None),
+            )
+        ).first()
+        if document is None:
+            raise WebDAVConflict(
+                "The file was uploaded but couldn't be read back. It will show up in the inbox "
+                "within a few minutes."
+            )
+        audit.record(
+            session,
+            AuditAction.document_uploaded,
+            actor=actor,
+            document_id=document.id,
+            summary=f"Uploaded {document.original_filename}",
+            details={"path": path, "size_bytes": len(data)},
+        )
+        _request_analysis(session, document)
+    session.refresh(document)
+    kick()
+    return document, True
+
+
+def _still_here(
+    session: Session, service: WebDavService, app_settings: AppSettings, content_hash: str
+) -> Document | None:
+    """A document with these bytes that is waiting or filed, its file confirmed to exist."""
+    found = session.exec(
+        select(Document)
+        .where(
+            Document.user_id == app_settings.user_id,
+            or_(
+                col(Document.content_hash) == content_hash,
+                col(Document.original_hash) == content_hash,
+            ),
+            col(Document.status).in_((*QUEUED_STATUSES, DocumentStatus.moved)),
+            col(Document.gone_since).is_(None),
+        )
+        .order_by(col(Document.discovered_at).desc())
+    ).all()
+    for document in found:
+        # As everywhere else, what lies outside today's folders is from an earlier setup.
+        if not settings_service.in_current_folders(app_settings, document.webdav_path):
+            continue
+        try:
+            locate.follow(session, service, document)
+        except WebDAVConflict:
+            continue
+        if document.gone_since is None:
+            return document
+    return None
+
+
+def _free_path(
+    session: Session, service: WebDavService, user_id: str, folder: str, filename: str
+) -> str:
+    """A path in the folder that neither a file nor a document has: "bill.pdf", "bill (2).pdf"."""
+    extension = extension_of(filename)
+    stem = filename[: -len(extension)] if extension else filename
+    for number in range(1, 100):
+        suffix = f" ({number})" if number > 1 else ""
+        path = normalize_path(f"{folder}/{stem}{suffix}{filename[len(stem) :]}")
+        if parent_of(path) != normalize_path(folder):
+            raise ValidationError("That isn't a usable file name.")
+        recorded = session.exec(
+            select(Document.id).where(
+                Document.user_id == user_id,
+                Document.webdav_path == path,
+                col(Document.gone_since).is_(None),
+            )
+        ).first()
+        if recorded is None and not service.exists(path):
+            return path
+    raise WebDAVConflict(f"There are too many files named {filename} in the watch folder.")
+
+
+def _request_analysis(session: Session, document: Document) -> None:
+    """Someone is waiting for this one: analyse it even with automatic analysis off, and even
+    when ingest found no text, which a vision configuration does not need."""
+    if document.status in QUEUED_STATUSES and document.proposal_status is not ProposalStatus.ready:
+        document.proposal_status = ProposalStatus.pending
+        document.proposal_error = None
+        document.analysis_requested = True
+        session.add(document)
+    session.commit()
 
 
 def _queued_ids(session: Session, user_id: str) -> set[str]:

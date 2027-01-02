@@ -15,6 +15,7 @@ vi.mock("@/services/api/client", () => ({
     updateSettings: vi.fn(),
     listAiModels: vi.fn(),
     listAiEndpoints: vi.fn(),
+    getAgentTokens: vi.fn(() => new Promise(() => {})),
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

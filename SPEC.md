@@ -72,6 +72,7 @@ ai-document-router/
 │       │   ├── cursors.py     # (timestamp, id) page cursors, shared by history and audit
 │       │   ├── ai.py         # connections and AI usage
 │       │   ├── configurations.py # configurations, their previews and built-in prompts
+│       │   ├── agent.py       # agent tokens, the MCP endpoint, the agent's upload
 │       │   └── settings.py
 │       ├── services/
 │       │   ├── webdav.py      # all WebDAV I/O
@@ -84,6 +85,9 @@ ai-document-router/
 │       │   ├── audit.py       # the audit log: record, list, usage totals, retention
 │       │   ├── crypto.py      # Fernet encrypt/decrypt for stored secrets
 │       │   ├── metrics.py     # every Prometheus metric, and the scrape-time document counts
+│       │   ├── agent_access.py # agent tokens and upload tickets
+│       │   ├── agent_tools.py # what an agent can do, as MCP tools
+│       │   ├── mcp.py         # the MCP protocol
 │       │   └── router.py      # approve / trash / revert orchestration
 │       └── jobs/
 │           └── poller.py      # APScheduler: scan watch folder, generate proposals
@@ -399,6 +403,18 @@ so a later revert or rename of the source does not change what a run is scored a
 | `summary` | str — one readable sentence |
 | `details` | JSON — per action; never a secret |
 | `prompt_tokens` / `completion_tokens` / `total_tokens` | int \| null — set when a model was called |
+
+**`agent_token`** — a token for the owner's own agent (6.5b).
+
+| column | type |
+|---|---|
+| `id` | str (uuid4) PK |
+| `user_id` | str, FK → user, indexed |
+| `name` | str |
+| `token_hash` | str, unique — SHA-256 of the token, which is stored nowhere |
+| `access` | `read` \| `upload` \| `file` |
+| `created_at` | datetime |
+| `expires_at` / `last_used_at` | datetime \| null — null: until revoked / never used |
 
 **`ai_call`** — one model call, for the AI usage page (8.12). Written with the audit event of
 the analysis or comparison that made it; not subject to audit retention.
@@ -967,6 +983,11 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/auth/logout` | — | 204, clears the cookie |
 | GET | `/auth/oidc/login` | — | 303 to the provider |
 | GET | `/auth/oidc/callback` | — | 303 back into the app, or to `/login?error=…` |
+| GET | `/settings/agent-tokens` | — | `{ mcp_url, tokens: [{ id, name, access, created_at, expires_at, last_used_at }] }` — newest first, never the token |
+| POST | `/settings/agent-tokens` | `{ name, access, expires_in_days? }` — `access` is `read` \| `upload` \| `file` | 201, the token's row plus `token`, this once |
+| DELETE | `/settings/agent-tokens/{id}` | — | 204 |
+| POST | `/mcp` | one JSON-RPC message; `Authorization: Bearer <agent token>` | the MCP endpoint (6.5b) |
+| PUT | `/agent/upload` | the file's bytes; `Authorization: Bearer <upload ticket>` | 201 `{ document_id, state, already_known, message }` (6.5b) |
 | GET | `/settings/cashflow` | — | `{ base_url, token_set, days_before, days_after, preselect, close_amounts, account_ids }` — never the token |
 | PUT | `/settings/cashflow` | same, plus `token?` (blank keeps the stored one) | as GET |
 | DELETE | `/settings/cashflow` | — | as GET, disconnected |
@@ -982,7 +1003,7 @@ Base path `/api/v1`. JSON in, JSON out.
 is written for a human and is displayed verbatim in the UI. Codes used:
 `not_found`, `validation_error`, `webdav_unreachable`, `webdav_conflict`, `ai_unavailable`,
 `outside_allowed_roots`, `filename_collision`, `not_revertible`, `unauthenticated`,
-`invalid_credentials`, `admin_required`, `registration_closed`, `oidc_error`, and
+`invalid_credentials`, `agent_access_denied`, `too_large`, `forbidden_origin`, `admin_required`, `registration_closed`, `oidc_error`, and
 `internal_error` (500, for an unhandled exception — the message quotes the request id).
 
 **Request id:** every response carries `X-Request-ID`. A well-formed incoming one
@@ -1005,7 +1026,8 @@ account password. A `Connection(base_url, username, password)` is built per requ
 poller pass); listings are cached per connection, so two accounts never share a cache entry.
 
 Operations: `list_dir`, `list_dirs_only`, `exists`, `stat`, `read_stream`, `move`, `mkdir`,
-`mkdir_p`.
+`mkdir_p`, and two that send content: `replace` (only over an existing file, 6.2a) and `create`
+(only a new one, for an agent's upload, 6.5b).
 
 - All paths are absolute and normalized: leading `/`, no trailing slash, no `..` segments.
   A shared `normalize_path()` helper is used at every boundary.
@@ -1625,7 +1647,8 @@ every field fully right, the average time per document, tokens and cost.
 
 `deps.py`'s `get_current_user()` resolves the session cookie to a `user` row and raises 401
 otherwise. Every route depends on it except `/health` (the container healthcheck calls it
-unauthenticated) and `/auth/*` (which is how someone becomes authenticated).
+unauthenticated), `/auth/*` (which is how someone becomes authenticated), and the two agent
+routes, which take a token of their own (6.5b).
 
 **Sessions.** A random 256-bit token in an HttpOnly, SameSite=Lax cookie, `Secure` whenever
 `APP_BASE_URL` is https. Only the SHA-256 of the token is stored, so a copy of the database
@@ -1663,6 +1686,50 @@ only matters for registration.
 password) and returns 204 or the reason. The URL must be https, or http to a private host
 (RFC 1918, loopback, link-local, `100.64.0.0/10`). Until all three are set, anything that
 needs WebDAV answers 409 `nextcloud_not_configured`, and the poller skips the user.
+
+### 6.5b The owner's agent (`services/agent_access.py`, `services/agent_tools.py`, `services/mcp.py`)
+
+A person's own AI agent (OpenCode, say) can do what the review screen does, for that person.
+
+**Tokens.** Made and revoked in Settings, any number per user, each with a name, a level and an
+expiry (90 days, 1 year, or none). `adr_` plus 256 random bits, shown once and stored as its
+SHA-256. Levels include the ones before them: `read`, `upload` (also put documents in the watch
+folder), `file` (also file and link them). A token is accepted by `POST /mcp` only; every other
+route still wants the session cookie, so a token can't read settings or make tokens. There is
+no tool to trash, delete, undo or change settings.
+
+**MCP.** `POST /api/v1/mcp`, Streamable HTTP without sessions or streams: every request is
+answered with one JSON object. It speaks the stateless protocol of 2026-07-28 and the
+`initialize` handshake of 2025-03-26 to 2025-11-25. `tools/list` offers what the token's level
+allows, and a call is checked again. A failed call is a tool result with `isError` and the same
+message the browser would show, since a protocol error would not reach the model. An `Origin`
+other than the app's own is refused.
+
+| Tool | Level | |
+|---|---|---|
+| `list_documents` | read | one Inbox group, searchable |
+| `get_document` | read | state, suggestion, payment, linked transactions, on request the text; `wait_seconds` (≤ 45) holds the answer while the analysis runs |
+| `list_folders` | read | one level of the folder tree |
+| `request_upload` | upload | a `curl` command with a one-time ticket |
+| `file_document` | file | approve (6.4): the suggestion, with the values the agent sends instead; optional Cash-Flow link (6.4d) |
+| `link_to_cashflow` | file | link a filed document, or retry a failed link |
+
+**Uploading.** A model can't pass a file through a tool call, so `request_upload` checks the
+name and returns a command for the agent's shell. Its ticket uploads one file under that name,
+once, within 10 minutes, and only while the token behind it is valid. The file goes into the
+watch folder with `If-None-Match: *`, never over an existing one: a taken name becomes
+"name (2).pdf". It is recorded in the same request and analysed even with automatic analysis
+off. Bytes that are already waiting or filed are answered with that document
+(`already_known: true`) and not stored again. Limits: `UPLOAD_MAX_BYTES`, and PDF, PNG, JPEG,
+WebP, TIFF, `.eml` and `.msg`.
+
+**Filing.** `file_document` goes through `router.approve` like the form, so 7.1, 7.1a, 7.2 and
+the collision rules hold. Values left out come from an undone filing or the proposal, as the form
+would open with; without either, sender, title, date and folder are required. A folder that does
+not exist is created only with `create_folder: true`. With a transaction id and no Cash-Flow
+connection, nothing is filed.
+
+The audit log names the actor "email via token name".
 
 ### 6.6 Logging (`log.py`)
 
@@ -2013,7 +2080,7 @@ nothing can run; only the total on phones. Absent while idle. Links to To analys
 One form per section, save disabled until dirty, `Discard changes` alongside, unsaved-changes
 navigation guard. Sections: Nextcloud, Cash-Flow (6.4d), Folders (watch folder, allowed roots list, trash folder), Naming (pattern +
 hint, with a live regex validity check), AI endpoints, Analysis (documents per tick), OCR,
-Display (date format).
+Display (date format), Agent access.
 Which models read and file, with what prompts, is a configuration (8.13), not a setting.
 
 **Date format.** Every date the app shows or asks for uses the owner's format, never the
@@ -2053,6 +2120,13 @@ to free text — for an endpoint that cannot be reached, or one that does not li
 actually wanted. On a fetch error the reason shows inside the open dropdown; the currently
 configured model still appears as an option so a working setting is never blanked by a failed
 fetch. An endpoint that answers but lists nothing is not an error.
+
+**Agent access.** The agent tokens (6.5b), each with its name, level, last use and expiry, and
+a button to revoke it, which asks first. `New token` opens a form in place: name, what it may do
+(Read; Read and upload; Read, upload and file, the default), and how long it is valid (90 days,
+1 year, the default, or until revoked). The new token is shown once, until `Done`: as the
+`opencode mcp add` command with the token in it, and as URL and token for any other agent, each
+with a copy button. Leaving before `Done` asks first.
 
 ### 8.8 Review behaviour
 
@@ -2272,9 +2346,11 @@ happened and what to do next, without apologising. Empty states invite an action
 
 Backend: `DATABASE_URL`, `SECRET_KEY`, `POLL_INTERVAL_SECONDS`, `CORS_ORIGINS`, `LOG_LEVEL`,
 `LOG_FORMAT` (`text` | `json`), `AUDIT_RETENTION_DAYS` (default 365; `0` keeps every event),
-`METRICS_TOKEN` (empty turns `/metrics` off).
+`METRICS_TOKEN` (empty turns `/metrics` off), `UPLOAD_MAX_BYTES` (default 50 MB; what an agent
+may upload, 6.5b).
 
-Auth: `APP_BASE_URL` (the public URL — decides the OIDC redirect URI and whether the session
+Auth: `APP_BASE_URL` (the public URL — decides the OIDC redirect URI, the address agents are
+given, and whether the session
 cookie is `Secure`), `ALLOW_REGISTRATION`, `SESSION_LIFETIME_DAYS`, and for single sign-on
 `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_PROVIDER_NAME`, `OIDC_SCOPES`.
 All three OIDC values must be set for the SSO button to appear; a public client (no secret)
