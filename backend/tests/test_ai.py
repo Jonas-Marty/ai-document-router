@@ -184,6 +184,8 @@ class TestRejectsBadOutput:
             ("/Documents/Bank/2025", "2026", "/Documents/Bank/2026"),
             ("/Documents/Bank", "/Documents/Bank/2026", "/Documents/Bank/2026"),
             ("/Documents/Bank/2025", "/Documents/Bank/2026", "/Documents/Bank/2026"),
+            ("/Documents/Bank", "/documents/bank/2026", "/Documents/Bank/2026"),
+            ("/Documents/Bank", "/documents/bank/2025", "/Documents/Bank/2025"),
             ("/Documents/Bank/2026", None, "/Documents/Bank/2026"),
             ("/Documents/Bank", None, "/Documents/Bank"),
             ("/Documents/Bank", "null", "/Documents/Bank"),

@@ -1636,10 +1636,18 @@ def _split_new_folder(folder: str, new: str, listed: list[str]) -> tuple[str, li
     parent = folder
     if new.startswith("/"):
         # The whole path instead of the name: its deepest existing folder is the parent.
-        above = [path for path in [folder, *listed] if new.startswith(f"{path.rstrip('/')}/")]
+        # Compared without capitals, as the new names are, by segment so lengths stay aligned.
+        written = [segment.casefold() for segment in _segments(new)]
+        above = [
+            path
+            for path in [folder, *listed]
+            if (existing := [segment.casefold() for segment in _segments(path)])
+            and len(existing) < len(written)
+            and written[: len(existing)] == existing
+        ]
         if above:
-            parent = max(above, key=len)
-            new = new[len(parent) :]
+            parent = max(above, key=lambda path: len(_segments(path)))
+            new = "/".join(_segments(new)[len(_segments(parent)) :])
     segments = _segments(new)
     above_last, _, last = parent.rpartition("/")
     if segments and above_last:
