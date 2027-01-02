@@ -385,6 +385,21 @@ describe("ReviewPage", () => {
     expect(screen.queryByText(/would need to be created/)).not.toBeInTheDocument();
   });
 
+  it("holds Approve on a new folder the AI suggests until it is created", async () => {
+    renderReview([SWISSCOM]);
+    vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) => ({
+      ...FOLDER_CONTEXT,
+      path,
+      exists: false,
+      missing_folders: [path],
+    }));
+
+    expect(await screen.findByText("The AI suggests a new folder")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create 1 folder" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /approve & move/i })).toBeDisabled();
+    expect(apiClient.createFolderPath).not.toHaveBeenCalled();
+  });
+
   it("names the allowed folders when a typed folder is outside them", async () => {
     renderReview([SWISSCOM]);
     vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) => {

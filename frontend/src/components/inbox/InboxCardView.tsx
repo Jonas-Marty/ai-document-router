@@ -28,6 +28,7 @@ export const FLAG_LABELS: Record<CheckFlag, string> = {
   missing_title: "No title",
   missing_date: "No date",
   unusual_folder: "Unusual folder",
+  new_folder: "New folder",
   name_taken: "Name taken",
 };
 

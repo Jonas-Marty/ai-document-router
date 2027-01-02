@@ -443,6 +443,14 @@ class TestNeedsACheck:
         assert ready_page(session, webdav).items[0].flags == []
         assert ready_page(session, None).items[0].flags == []
 
+    def test_a_proposed_folder_that_does_not_exist_yet_is_flagged(self, session: Session) -> None:
+        know(session, "WIR Bank")
+        propose(session, document(session, "doc.pdf"))
+        webdav = FakeWebDav()
+        webdav.list_error = NotFoundError("no such folder")
+
+        assert ready_page(session, webdav).items[0].flags == ["new_folder"]
+
 
 class TestThumbnail:
     def test_renders_the_first_page_once(self, session: Session) -> None:

@@ -289,7 +289,7 @@ def page(
 
     shown = cards[offset : offset + min(limit, MAX_PAGE)]
     if group is Group.ready and webdav is not None:
-        _flag_taken_names(webdav, shown)
+        _flag_folder_contents(webdav, shown)
     return Page(
         items=shown,
         total=len(cards),
@@ -513,8 +513,10 @@ class Checks:
         return folder_pattern(folder) not in usual
 
 
-def _flag_taken_names(webdav: WebDavService, cards: Iterable[Card]) -> None:
+def _flag_folder_contents(webdav: WebDavService, cards: Iterable[Card]) -> None:
+    """Flags that need the proposed folder's listing: `new_folder` and `name_taken`."""
     listings: dict[str, set[str] | None] = {}
+    absent: set[str] = set()
     for card in cards:
         if not card.folder or not card.name:
             continue
@@ -523,10 +525,14 @@ def _flag_taken_names(webdav: WebDavService, cards: Iterable[Card]) -> None:
                 listings[card.folder] = {
                     entry.name for entry in webdav.list_dir(card.folder) if not entry.is_dir
                 }
-            except AppError:
-                # A folder that does not exist yet holds nothing; an unreachable server is
-                # a reason to say nothing, not to fail the whole page.
+            except NotFoundError:
+                absent.add(card.folder)
                 listings[card.folder] = None
+            except AppError:
+                # An unreachable server is a reason to say nothing, not to fail the page.
+                listings[card.folder] = None
+        if card.folder in absent:
+            card.flags.append("new_folder")
         names = listings[card.folder]
         if names is not None and card.name in names:
             card.flags.append("name_taken")
