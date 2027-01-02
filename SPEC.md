@@ -1716,7 +1716,8 @@ other than the app's own is refused.
 
 **Uploading.** A model can't pass a file through a tool call, so `request_upload` checks the
 name and returns a command for the agent's shell. Its ticket uploads one file under that name,
-once, within 10 minutes, and only while the token behind it is valid. The file goes into the
+once, within 10 minutes, and only while the token behind it is valid. A user can have 100
+unused tickets at a time, over all their tokens. The file goes into the
 watch folder with `If-None-Match: *`, never over an existing one: a taken name becomes
 "name (2).pdf". It is recorded in the same request and analysed even with automatic analysis
 off. Bytes that are already waiting or filed are answered with that document

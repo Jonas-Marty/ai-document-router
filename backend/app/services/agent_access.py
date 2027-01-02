@@ -30,7 +30,9 @@ MAX_NAME_LENGTH = 60
 LAST_USED_STEP = timedelta(minutes=1)
 
 TICKET_LIFETIME = timedelta(minutes=10)
-MAX_TICKETS = 1000
+# Per user, not per token (a user can make any number of those) and not for the whole instance,
+# where one user could use up everyone's.
+MAX_TICKETS = 100
 # What the analysis can read and the review can show.
 UPLOAD_TYPES = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", *emails.EMAIL_TYPES)
 
@@ -160,6 +162,7 @@ def _hash(secret: str) -> str:
 
 @dataclass(frozen=True)
 class Ticket:
+    user_id: str
     token_id: str
     filename: str
     expires_at: float
@@ -189,10 +192,11 @@ def issue_ticket(caller: Caller, filename: str) -> str:
     with _tickets_lock:
         for key in [key for key, ticket in _tickets.items() if ticket.expires_at <= now]:
             del _tickets[key]
-        if len(_tickets) >= MAX_TICKETS:
+        waiting = sum(ticket.user_id == caller.user.id for ticket in _tickets.values())
+        if waiting >= MAX_TICKETS:
             raise ValidationError("Too many uploads are waiting. Use or wait out the open ones.")
         _tickets[_hash(secret)] = Ticket(
-            caller.token_id, name, now + TICKET_LIFETIME.total_seconds()
+            caller.user.id, caller.token_id, name, now + TICKET_LIFETIME.total_seconds()
         )
     return secret
 

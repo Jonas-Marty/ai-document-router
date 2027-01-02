@@ -18,6 +18,7 @@ from app import db
 from app.config import settings as config
 from app.jobs import poller
 from app.models import (
+    AgentAccess,
     AgentToken,
     AuditEvent,
     Document,
@@ -25,6 +26,7 @@ from app.models import (
     OcrStatus,
     Proposal,
     ProposalStatus,
+    User,
 )
 from app.services import agent_access, crypto
 from app.services.errors import NotFoundError, WebDAVConflict
@@ -335,6 +337,27 @@ def test_an_expired_ticket_is_refused(
     ticket = ticket_for(client, make_token(client))
     response = client.put("/api/v1/agent/upload", content=PDF, headers=bearer(ticket))
     assert response.status_code == 401
+
+
+def test_waiting_uploads_are_limited_per_user(
+    client: TestClient, webdav: FakeWebDav, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent_access, "MAX_TICKETS", 2)
+    monkeypatch.setattr(agent_access, "_tickets", {})
+    other = agent_access.Caller(User(id="someone-else"), "theirs", "x", AgentAccess.upload)
+    for _ in range(2):
+        agent_access.issue_ticket(other, "bill.pdf")
+
+    # Someone else's full quota is no concern of this user.
+    first = ticket_for(client, make_token(client))
+    second_token = make_token(client)
+    ticket_for(client, second_token)
+    # A second token does not bring a second quota.
+    refused = call(client, second_token, "request_upload", filename="bill.pdf")["refused"]
+    assert "Too many uploads" in refused
+    # Using one makes room.
+    assert client.put("/api/v1/agent/upload", content=PDF, headers=bearer(first)).status_code == 201
+    ticket_for(client, second_token)
 
 
 @pytest.mark.parametrize("name", ["../x.pdf", "a/b.pdf", "a\\b.pdf", "run.exe", "noextension", ""])
