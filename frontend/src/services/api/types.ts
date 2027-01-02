@@ -449,11 +449,16 @@ export interface SiblingFile {
   size_bytes: number;
 }
 
+export interface SimilarFile extends SiblingFile {
+  alike_count: number; // files named the same apart from dates and numbers, this one included
+}
+
 export interface FolderContext {
   path: string;
   exists: boolean;
   missing_folders: string[]; // what creating it would add, outermost first; [] if it exists
   siblings: SiblingFile[]; // newest first, max 5
+  similar: SimilarFile[]; // names like the queried filename, closest first, max 5
   total_file_count: number;
   filename_collision: boolean; // true if the queried filename already exists there
 }

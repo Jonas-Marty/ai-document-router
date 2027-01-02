@@ -1016,12 +1016,18 @@ class SiblingFile(BaseModel):
     size_bytes: int
 
 
+class SimilarFile(SiblingFile):
+    # Files named the same apart from dates and numbers, this one included.
+    alike_count: int
+
+
 class FolderContext(BaseModel):
     path: str
     exists: bool
     # What creating this folder would add, outermost first; empty when it exists.
     missing_folders: list[str]
     siblings: list[SiblingFile]
+    similar: list[SimilarFile]
     total_file_count: int
     filename_collision: bool
 

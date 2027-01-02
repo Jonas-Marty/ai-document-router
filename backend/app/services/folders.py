@@ -12,8 +12,8 @@ from datetime import UTC, datetime
 from itertools import chain
 
 from app.models import AppSettings
-from app.schemas import FolderContext, FolderNode, SiblingFile
-from app.services import ai, naming
+from app.schemas import FolderContext, FolderNode, SiblingFile, SimilarFile
+from app.services import ai, naming, similar_names
 from app.services.errors import AppError, NotFoundError, ValidationError, WebDAVConflict
 from app.services.extraction import extension_of
 from app.services.paths import assert_within_allowed_roots, is_within, normalize_path
@@ -187,13 +187,14 @@ def context(
             exists=False,
             missing_folders=_missing_folders(webdav, folder, roots) if roots else [folder],
             siblings=[],
+            similar=[],
             total_file_count=0,
             filename_collision=False,
         )
 
     files = [entry for entry in entries if not entry.is_dir]
     limit = MAX_ALL_SIBLINGS if every_file else MAX_SIBLINGS
-    newest = sorted(files, key=_sort_key, reverse=True)[:limit]
+    newest_first = sorted(files, key=_sort_key, reverse=True)
 
     collision = False
     if filename:
@@ -203,16 +204,21 @@ def context(
         path=folder,
         exists=True,
         missing_folders=[],
-        siblings=[
-            SiblingFile(
-                filename=entry.name,
-                created_at=(from_storage(entry.modified).isoformat() if entry.modified else None),
-                size_bytes=entry.size_bytes or 0,
-            )
-            for entry in newest
+        siblings=[_sibling(entry) for entry in newest_first[:limit]],
+        similar=[
+            SimilarFile(**_sibling(found.newest).model_dump(), alike_count=found.alike_count)
+            for found in (similar_names.find(filename, newest_first) if filename else [])
         ],
         total_file_count=len(files),
         filename_collision=collision,
+    )
+
+
+def _sibling(entry: WebDavEntry) -> SiblingFile:
+    return SiblingFile(
+        filename=entry.name,
+        created_at=from_storage(entry.modified).isoformat() if entry.modified else None,
+        size_bytes=entry.size_bytes or 0,
     )
 
 

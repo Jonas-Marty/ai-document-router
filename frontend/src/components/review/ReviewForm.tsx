@@ -34,7 +34,7 @@ import { ExtractedText } from "./ExtractedText";
 import { FolderPathInput } from "./FolderPathInput";
 import { RescanNotes } from "./RescanNotes";
 import { effectiveName, type ReviewFormValues, rememberPrompts } from "./reviewFormSchema";
-import { SiblingList } from "./SiblingList";
+import { SiblingList, SimilarNames } from "./SiblingList";
 import { StatementPanel } from "./StatementPanel";
 
 export interface ReviewFormProps {
@@ -342,7 +342,9 @@ export function ReviewForm({
     [settings?.filename_pattern],
   );
   const patternMismatch = patternRe !== null && name.length > 0 && !patternRe.test(name);
-  const collision = folderContext.data?.filename_collision ?? false;
+  // Kept data answers for the previous name, so it says nothing about this one.
+  const collision =
+    !folderContext.isPlaceholderData && (folderContext.data?.filename_collision ?? false);
 
   // Only what the check says about the path typed now: an answer for an earlier keystroke
   // would list the wrong folders.
@@ -584,6 +586,8 @@ export function ReviewForm({
 
       {producedBy}
       <ExtractedText document={document} />
+
+      {context && <SimilarNames files={context.similar} />}
 
       <div className="space-y-1.5">
         <Label>Files already in this folder</Label>
