@@ -109,6 +109,7 @@ function doc(id: string, suggestedName: string, overrides: Partial<Document> = {
     analysed_at: null,
     last_filed: null,
     same_file_as: null,
+    nextcloud_url: null,
     ...overrides,
   };
 }

@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
@@ -358,6 +358,41 @@ class WebDavService:
             except ValueError:
                 logger.warning("Skipping search result with unusable path: %r", path)
         return found
+
+    def local_open_url(self, path: str) -> str:
+        """The nc:// link with which the Nextcloud desktop client opens its synced copy of a
+        file, as Nextcloud's own "Edit locally" builds it.
+
+        The client checks the token with the server, which accepts it once within ten minutes,
+        so a link can't be made ahead of the click.
+        """
+        normalized = self._check(path)
+        base = str(self._client.base_url).rstrip("/")
+        server, marker, rest = base.partition(f"{_DAV_ROOT}/files/")
+        if not marker:
+            raise WebDAVError("Only a Nextcloud server can open files on your computer.")
+        # A connection can point below the user's root; the client counts from the root.
+        subfolder = unquote(rest.partition("/")[2])
+        full = f"/{subfolder}{normalized}" if subfolder else normalized
+        with _translate_errors("open locally", normalized):
+            response = self._client.http.request(
+                "POST",
+                f"{server}/ocs/v2.php/apps/files/api/v1/openlocaleditor",
+                params={"format": "json"},
+                json={"path": full},
+                headers={"OCS-APIRequest": "true"},
+            )
+        if response.status_code == 429:
+            raise WebDAVError("Nextcloud allows only a few of these at a time. Try again shortly.")
+        try:
+            data = response.json()["ocs"]["data"] if response.status_code == 200 else {}
+            user, token = data["userId"], data["token"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise WebDAVError(
+                f"Nextcloud couldn't prepare the file for your computer ({response.status_code})."
+            ) from exc
+        host = urlsplit(server).netloc.rpartition("@")[2]
+        return f"nc://open/{quote(user, safe='@')}@{host}{quote(full)}?token={quote(token)}"
 
     def permits(self, path: str) -> bool:
         """Whether a path is inside the permitted roots."""

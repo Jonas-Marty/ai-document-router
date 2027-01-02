@@ -13,6 +13,7 @@ import { isEmail } from "@/lib/email";
 import type { FieldMatch, HighlightField } from "@/lib/fieldMatch";
 import { formatSize } from "@/lib/fileSize";
 import { cn } from "@/lib/utils";
+import { DocumentActions } from "./DocumentActions";
 import { EmailPreview } from "./EmailPreview";
 import { scrollToField, useFieldTextRenderer } from "./fieldHighlightLayer";
 import "./pdfWorker";
@@ -26,6 +27,8 @@ export interface DesktopDocumentPaneHandle {
 export interface DesktopDocumentPaneProps {
   documentId: string;
   filename: string;
+  /** Its page in Nextcloud, or null when there is none to open. */
+  nextcloudUrl: string | null;
   mimeType: string;
   fileSizeBytes: number;
   pageCount: number | null;
@@ -52,6 +55,7 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
     {
       documentId,
       filename,
+      nextcloudUrl,
       mimeType,
       fileSizeBytes,
       pageCount,
@@ -117,8 +121,9 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
 
     return (
       <div className="flex h-full flex-col">
-        <div className="flex items-center justify-between gap-2 border-b border-border p-2">
-          <div className="min-w-0">
+        {/* Wraps, so a narrow pane puts the toolbar under the name instead of squeezing it. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-2">
+          <div className="min-w-32 flex-1">
             <p className="truncate font-mono text-sm text-muted-foreground">{filename}</p>
             <p className="text-xs text-muted-foreground">{formatSize(fileSizeBytes)}</p>
           </div>
@@ -173,6 +178,12 @@ export const DesktopDocumentPane = forwardRef<DesktopDocumentPaneHandle, Desktop
                 </Button>
               </>
             )}
+            <DocumentActions
+              documentId={documentId}
+              filename={filename}
+              nextcloudUrl={nextcloudUrl}
+              canOpenLocally
+            />
           </div>
         </div>
         <div

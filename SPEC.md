@@ -486,6 +486,7 @@ export interface Document {
   last_filed: { final_folder_path: string; final_name: string; name_fields: NameFields | null } | null;
   // how it was filed before a revert, while that is newer than the proposal; the review form
   // opens on it (folder, and fields or hand-written name) instead of on the proposal
+  nextcloud_url: string | null; // its page in Nextcloud; null when gone or not a Nextcloud
 }
 
 export interface StageUsage {
@@ -894,6 +895,7 @@ Base path `/api/v1`. JSON in, JSON out.
 | POST | `/documents/dismiss-former` | `{ folder }` | `{ dismissed: number }` — the open documents waiting in that former watch folder (6.4c) |
 | POST | `/documents/estimate` | `{ document_ids, configuration_id }` | `AnalysisEstimate` (6.4b) |
 | GET | `/documents/{id}/content` | — | file bytes, streamed, `Content-Type` per mime; an email comes as a download |
+| POST | `/documents/{id}/open-locally` | — | `{ url }` — a one-time `nc://` link with which the Nextcloud desktop client opens its synced copy (8.3); 404 when the file is gone |
 | GET | `/documents/{id}/email` | — | `{ subject, sender, to, cc, sent_at, html, text, attachments: [{ name, size_bytes }] }` — a `.eml` or `.msg` for the preview; `html` is untrusted and null for a plain-text email. 404 for any other document, 422 when it can't be read |
 | GET | `/documents/{id}/similar` | — | `SimilarDocument[]` — other documents that read the same (6.2c) |
 | GET | `/documents/{id}/similar-names?folder_path=..&name=..&sender=..` | — | `SimilarDocument[]` with `id` null — files in that folder with a similar name (6.2c) |
@@ -1827,6 +1829,11 @@ opens in a sheet from a `Ready (n)` button in the Review header, and closes on a
 prev/next, zoom out/in, fit width, rotate. Images use the same toolbar minus paging. Source
 filename and size shown above, muted.
 
+Beside them, for every kind of document: Download (what the preview shows, so the OCR'd copy
+when there is one), Open in Nextcloud (`nextcloud_url`, in a new tab) and, on desktop only, Open
+on this computer, which has the Nextcloud desktop client open its synced copy as Nextcloud's
+own "Edit locally" does. The last two are left out without a `nextcloud_url`.
+
 An email shows its subject, sender, recipients, date and attachments (name and size) above its
 body, on desktop and phone alike. HTML is shown in an `<iframe sandbox>` without
 `allow-scripts` or `allow-same-origin` and with a Content-Security-Policy that loads nothing;
@@ -1896,7 +1903,7 @@ Always on white, whatever the theme. No paging, zoom or field highlights.
 Single column, in this order:
 - Compact document card at the top: first page rendered small, filename, page count. Tapping
   it opens a **full-screen viewer sheet** with pinch-zoom and swipe paging, dismissed by
-  swipe-down or an X.
+  swipe-down or an X. Its header has Download and Open in Nextcloud (8.3).
 - The same form fields, full width, with larger touch targets (min 44 px).
 - Sibling files as a compact list rather than a table.
 - **Sticky bottom action bar**, safe-area padded: `Approve & move` full width primary, with

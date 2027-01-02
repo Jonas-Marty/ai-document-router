@@ -468,6 +468,7 @@ function DocumentReview({
               ref={viewerRef}
               documentId={document.id}
               filename={document.original_filename}
+              nextcloudUrl={document.nextcloud_url}
               mimeType={document.mime_type}
               fileSizeBytes={document.file_size_bytes}
               pageCount={document.page_count}
@@ -500,6 +501,7 @@ function DocumentReview({
         <DocumentViewer
           documentId={document.id}
           filename={document.original_filename}
+          nextcloudUrl={document.nextcloud_url}
           mimeType={document.mime_type}
           fileSizeBytes={document.file_size_bytes}
           pageCount={document.page_count}

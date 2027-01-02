@@ -11,6 +11,7 @@ from app.schemas import (
     DocumentResponse,
     EmailRead,
     HistoryEntryRead,
+    LocalOpenRead,
     RegenerateRequest,
     RetriedResponse,
     RoutedResponse,
@@ -78,6 +79,14 @@ def read_document_email(
 ) -> EmailRead:
     document = documents_service.get_document(session, user.id, document_id)
     return documents_service.read_email(session, webdav, document)
+
+
+@router.post("/documents/{document_id}/open-locally")
+def open_document_locally(
+    document_id: str, session: SessionDep, user: CurrentUserDep, webdav: WebDavDep
+) -> LocalOpenRead:
+    document = documents_service.get_document(session, user.id, document_id)
+    return LocalOpenRead(url=documents_service.local_open_url(session, webdav, document))
 
 
 @router.get("/documents/{document_id}/similar")

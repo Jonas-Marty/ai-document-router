@@ -12,6 +12,7 @@ import { isEmail } from "@/lib/email";
 import { type FieldMatch, HIGHLIGHT_FIELDS, type HighlightField } from "@/lib/fieldMatch";
 import { formatSize } from "@/lib/fileSize";
 import { cn } from "@/lib/utils";
+import { DocumentActions } from "./DocumentActions";
 import { EmailPreview } from "./EmailPreview";
 import { HIGHLIGHT_LABELS, scrollToField, useFieldTextRenderer } from "./fieldHighlightLayer";
 import "./pdfWorker";
@@ -20,6 +21,8 @@ import "react-pdf/dist/Page/TextLayer.css";
 export interface DocumentViewerProps {
   documentId: string;
   filename: string;
+  /** Its page in Nextcloud, or null when there is none to open. */
+  nextcloudUrl: string | null;
   mimeType: string;
   fileSizeBytes: number;
   pageCount: number | null;
@@ -185,6 +188,11 @@ function FullScreenViewer(props: DocumentViewerProps & { onClose: () => void }) 
               </Button>
             </>
           )}
+          <DocumentActions
+            documentId={documentId}
+            filename={filename}
+            nextcloudUrl={props.nextcloudUrl}
+          />
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close viewer">
             <X />
           </Button>
