@@ -138,6 +138,17 @@ class TestRejectsBadOutput:
         reply = {**VALID_REPLY, "period": "01.01.2026 - 31.01.2026", "number": "9004761"}
         assert call(reply).suggested_name.endswith("01.01.2026 - 31.01.2026 9004761")
 
+    def test_a_single_date_is_a_period(self) -> None:
+        """A dentist's bill covers the day of the treatment, not a range."""
+        reply = {**VALID_REPLY, "sender": "Zahnarzt", "period": "14.07.2026", "number": None}
+        assert call(reply).suggested_name == "2026.08.21 Zahnarzt Rechnung 14.07.2026"
+
+    @pytest.mark.parametrize("prompt", [ai.SYSTEM_PROMPT, ai.FIELDS_SYSTEM_PROMPT])
+    def test_both_prompts_ask_for_a_single_date_where_there_is_no_range(self, prompt: str) -> None:
+        line = next(line for line in prompt.splitlines() if line.startswith("- period:"))
+        assert "(01.09.2026 - 30.09.2026)" in line
+        assert "one date" in line and "(14.09.2026)" in line
+
     @pytest.mark.parametrize(
         "folder",
         ["/etc/passwd", "/Secret/x", "relative/path", "", "/DocumentsSecret/x"],
