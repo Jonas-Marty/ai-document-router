@@ -381,6 +381,20 @@ class TestLocalOpenUrl:
         assert seen[0].headers["OCS-APIRequest"] == "true"
         assert json.loads(seen[0].content) == {"path": "/Documents/a b#ü.pdf"}
 
+    def test_counts_from_the_users_root_when_the_connection_points_below_it(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json={"ocs": {"data": {"userId": "jonas", "token": "T0k"}}})
+
+        http_client = httpx.Client(transport=httpx.MockTransport(handler))
+        client = Client(base_url=f"{BASE_URL}/My%20Files/", http_client=http_client)
+        url = WebDavService(client, ROOTS).local_open_url("/Documents/a.pdf")
+
+        assert json.loads(seen[0].content) == {"path": "/My Files/Documents/a.pdf"}
+        assert url == "nc://open/jonas@cloud.example.com/My%20Files/Documents/a.pdf?token=T0k"
+
     @pytest.mark.parametrize("status", [200, 401, 429, 500])
     def test_an_answer_without_a_token_is_a_readable_error(self, status: int) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
