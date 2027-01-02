@@ -19,7 +19,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from urllib.parse import quote
 
 import httpx
 from sqlmodel import Session, col, select
@@ -50,7 +49,7 @@ from app.schemas import (
 )
 from app.services import ai, audit, crypto, locate, urls
 from app.services.audit import Actor
-from app.services.documents import get_document
+from app.services.documents import get_document, nextcloud_link
 from app.services.errors import AppError, ValidationError
 from app.services.times import to_storage, utc_now
 from app.services.webdav import WebDavService
@@ -881,16 +880,6 @@ def import_after_filing(
         logger.exception("Importing %s into Cash-Flow failed unexpectedly", document_id)
         message = "Something went wrong while importing into Cash-Flow."
     return StatementImportRead(status="failed", account_id=request.account_id, message=message)
-
-
-def nextcloud_link(webdav_base_url: str, path: str, file_id: str | None) -> str:
-    """The link Cash-Flow stores, built as Cash-Flow builds its own: the /f/<fileid>
-    permalink, which survives renames, else the folder view."""
-    base = webdav_base_url.split("/remote.php", 1)[0].rstrip("/")
-    if file_id:
-        return f"{base}/f/{quote(file_id, safe='')}"
-    folder, _, name = path.rpartition("/")
-    return f"{base}/apps/files/?dir={quote(folder or '/', safe='')}&scrollto={quote(name, safe='')}"
 
 
 def _sender_of(session: Session, document: Document) -> str | None:

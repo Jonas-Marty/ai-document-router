@@ -147,6 +147,8 @@ class DocumentRead(BaseModel):
     last_filed: "LastFiledRead | None" = None
     # An earlier document with exactly these bytes, whose analysis this one reused.
     same_file_as: "SameFileRead | None" = None
+    # Its page in Nextcloud; None when the file is gone or the server isn't a Nextcloud.
+    nextcloud_url: str | None = None
 
     @field_serializer("scanned_at")
     def _serialize_scanned_at(self, value: datetime) -> str:
@@ -171,10 +173,12 @@ class DocumentRead(BaseModel):
         configuration_name: str | None = None,
         last_filed: "LastFiledRead | None" = None,
         same_file_as: "SameFileRead | None" = None,
+        nextcloud_url: str | None = None,
     ) -> "DocumentRead":
         return cls(
             last_filed=last_filed,
             same_file_as=same_file_as,
+            nextcloud_url=nextcloud_url,
             analysis_stage=analysis_stage,
             id=document.id,
             original_filename=document.original_filename,
@@ -201,6 +205,11 @@ class DocumentRead(BaseModel):
                 else None
             ),
         )
+
+
+class LocalOpenRead(BaseModel):
+    # nc://open/..., for the Nextcloud desktop client. Good for one use within ten minutes.
+    url: str
 
 
 class LastFiledRead(BaseModel):

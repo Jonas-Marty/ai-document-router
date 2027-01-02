@@ -46,10 +46,16 @@ class FakeWebDav:
     def __init__(self, body: bytes = b"%PDF-1.7 bytes", error: Exception | None = None):
         self.body = body
         self.error = error
+        self.missing = False
 
     def file_id(self, path: str) -> str | None:
         """Like a server that reports no ids; test_locate.py covers one that does."""
+        if self.missing:
+            raise NotFoundError("That file or folder is no longer on the server.")
         return None
+
+    def local_open_url(self, path: str) -> str:
+        return f"nc://open{path}"
 
     def read_stream(self, path: str, chunk_size: int = 65536) -> Iterator[bytes]:
         if self.error is not None:
@@ -84,6 +90,75 @@ class TestOwnership:
         assert client.get(f"/api/v1/documents/{document_id}").status_code == 404
         assert client.get(f"/api/v1/documents/{document_id}/content").status_code == 404
         assert client.get("/api/v1/inbox").json()["items"] == []
+
+
+class TestOpeningElsewhere:
+    @pytest.fixture(autouse=True)
+    def nextcloud(self, client: TestClient) -> None:
+        self.connect("https://cloud.example.com/remote.php/dav/files/jonas")
+
+    def connect(self, base_url: str) -> None:
+        with Session(db.engine) as session:
+            settings = signed_in_settings(session)
+            settings.webdav_base_url = base_url
+            session.add(settings)
+            session.commit()
+
+    def add(self, *, file_id: str | None = "42", gone: bool = False) -> str:
+        with Session(db.engine) as session:
+            document = make_document("a b.pdf")
+            document.file_id = file_id
+            document.gone_since = datetime(2026, 9, 1) if gone else None
+            session.add(document)
+            session.commit()
+            return document.id
+
+    def url_of(self, client: TestClient, document_id: str) -> str | None:
+        url: str | None = client.get(f"/api/v1/documents/{document_id}").json()["nextcloud_url"]
+        return url
+
+    def test_links_the_file_by_its_id(self, client: TestClient) -> None:
+        assert self.url_of(client, self.add()) == "https://cloud.example.com/f/42"
+
+    def test_links_the_folder_while_the_id_is_unknown(self, client: TestClient) -> None:
+        url = self.url_of(client, self.add(file_id=None))
+        assert url == ("https://cloud.example.com/apps/files/?dir=%2FTest-Inbox&scrollto=a%20b.pdf")
+
+    def test_no_link_for_a_file_that_is_gone(self, client: TestClient) -> None:
+        assert self.url_of(client, self.add(gone=True)) is None
+
+    def test_no_link_on_another_kind_of_server(self, client: TestClient) -> None:
+        self.connect("https://dav.example.com/files")
+        assert self.url_of(client, self.add()) is None
+
+    def test_opening_locally_uses_where_the_file_is_now(
+        self, client: TestClient, webdav_override: FakeWebDav
+    ) -> None:
+        response = client.post(f"/api/v1/documents/{self.add(file_id=None)}/open-locally")
+        assert response.status_code == 200
+        assert response.json() == {"url": "nc://open/Test-Inbox/a b.pdf"}
+
+    def test_opening_a_missing_file_locally_is_a_404(
+        self, client: TestClient, webdav_override: FakeWebDav
+    ) -> None:
+        webdav_override.missing = True
+        response = client.post(f"/api/v1/documents/{self.add(file_id=None)}/open-locally")
+        assert response.status_code == 404
+
+    def test_another_accounts_document_does_not_open_locally(
+        self, client: TestClient, webdav_override: FakeWebDav
+    ) -> None:
+        with Session(db.engine) as session:
+            other = User(
+                email="other@example.com", password_hash="x", created_at=datetime(2026, 9, 1)
+            )
+            session.add(other)
+            session.commit()
+            document = make_document("theirs.pdf", user_id=other.id)
+            session.add(document)
+            session.commit()
+            document_id = document.id
+        assert client.post(f"/api/v1/documents/{document_id}/open-locally").status_code == 404
 
 
 class TestSameFile:

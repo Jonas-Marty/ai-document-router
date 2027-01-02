@@ -9,11 +9,18 @@ where the fake would happily stay green.
 Still no network: MockTransport answers every request locally.
 """
 
+import json
+
 import httpx
 import pytest
 from webdav4.client import Client
 
-from app.services.errors import NotFoundError, WebDAVConflict, WebDAVUnreachable
+from app.services.errors import (
+    NotFoundError,
+    OutsideAllowedRootsError,
+    WebDAVConflict,
+    WebDAVUnreachable,
+)
 from app.services.webdav import WebDAVError, WebDavService
 
 BASE_URL = "https://cloud.example.com/remote.php/dav/files/jonas"
@@ -356,3 +363,35 @@ class TestFindByIds:
 
         with pytest.raises(WebDAVError):
             build_service(handler).find_by_ids(["42"])
+
+
+class TestLocalOpenUrl:
+    def test_asks_nextcloud_for_a_token_and_builds_the_clients_link(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json={"ocs": {"data": {"userId": "jonas", "token": "T0k"}}})
+
+        url = build_service(handler).local_open_url("/Documents/a b#ü.pdf")
+
+        assert url == ("nc://open/jonas@cloud.example.com/Documents/a%20b%23%C3%BC.pdf?token=T0k")
+        assert seen[0].method == "POST"
+        assert seen[0].url.path == "/ocs/v2.php/apps/files/api/v1/openlocaleditor"
+        assert seen[0].headers["OCS-APIRequest"] == "true"
+        assert json.loads(seen[0].content) == {"path": "/Documents/a b#ü.pdf"}
+
+    @pytest.mark.parametrize("status", [200, 401, 429, 500])
+    def test_an_answer_without_a_token_is_a_readable_error(self, status: int) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(status, json={"ocs": {"data": []}})
+
+        with pytest.raises(WebDAVError):
+            build_service(handler).local_open_url("/Documents/a.pdf")
+
+    def test_refuses_a_path_outside_the_permitted_roots(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError("no request expected")
+
+        with pytest.raises(OutsideAllowedRootsError):
+            build_service(handler).local_open_url("/Private/a.pdf")

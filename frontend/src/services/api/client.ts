@@ -84,6 +84,8 @@ export interface ApiClient {
    * viewer (react-pdf, <img>) to load directly. */
   getDocumentContentUrl(id: string): string;
   getDocumentEmail(id: string): Promise<EmailContent>;
+  /** A one-time nc:// link for the Nextcloud desktop client. */
+  getLocalOpenUrl(id: string): Promise<{ url: string }>;
   getSimilarDocuments(id: string): Promise<SimilarDocument[]>;
   getSimilarNames(id: string, params: SimilarNamesQuery): Promise<SimilarDocument[]>;
   getFileUrl(path: string): string;
@@ -225,6 +227,13 @@ export class HttpApiClient implements ApiClient {
 
   getDocumentEmail(id: string): Promise<EmailContent> {
     return this.request<EmailContent>("GET", `/documents/${encodeURIComponent(id)}/email`);
+  }
+
+  getLocalOpenUrl(id: string): Promise<{ url: string }> {
+    return this.request<{ url: string }>(
+      "POST",
+      `/documents/${encodeURIComponent(id)}/open-locally`,
+    );
   }
 
   approveDocument(id: string, body: ApproveRequest): Promise<RoutedResponse> {

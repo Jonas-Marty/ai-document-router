@@ -73,6 +73,15 @@ export function documentContentUrl(id: string): string {
   return apiClient.getDocumentContentUrl(id);
 }
 
+/** Hands the file to the Nextcloud desktop client, which opens its synced copy. */
+export function useOpenLocally() {
+  return useMutation({
+    mutationFn: (id: string) => apiClient.getLocalOpenUrl(id),
+    // The browser passes an nc:// link on to the client; this page stays as it is.
+    onSuccess: ({ url }) => void window.open(url, "_self"),
+  });
+}
+
 /** Approve, trash and re-analyse all take a document out of Ready. SPEC 8.8 wants the row
  * gone at once, not after the next refetch, so every cached Inbox page is patched; the
  * invalidation that follows reconciles counts and order with the server. */

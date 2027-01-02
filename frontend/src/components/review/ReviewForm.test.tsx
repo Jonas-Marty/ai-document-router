@@ -70,6 +70,7 @@ const baseDocument: Document = {
   analysed_at: null,
   last_filed: null,
   same_file_as: null,
+  nextcloud_url: null,
 };
 
 const fieldDocument: Document = {
