@@ -9,7 +9,7 @@ from app.schemas import NextcloudRead, NextcloudWrite, SettingsRead, SettingsUpd
 from app.services import audit, crypto, date_format, urls, webdav
 from app.services.audit import Actor
 from app.services.errors import AppError, ValidationError
-from app.services.paths import is_within, normalize_path
+from app.services.paths import is_within, is_within_any, normalize_path
 from app.services.webdav import Connection, parent_of
 
 logger = logging.getLogger(__name__)
@@ -179,6 +179,18 @@ def permitted_roots(session: Session, settings: AppSettings) -> list[str]:
         *sorted({parent_of(normalize_path(path)) for path in open_paths}),
     )
     return [root for root in candidates if root]
+
+
+def in_current_folders(settings: AppSettings, path: str) -> bool:
+    """Whether a document's path is in a folder the app is set to work in today.
+
+    Narrower than permitted_roots: a folder that is only still permitted because documents
+    wait in it has been moved away from, and what is there says nothing about a new scan.
+    """
+    return is_within_any(
+        (*settings.allowed_root_folders, settings.trash_folder_path, settings.watch_folder_path),
+        path,
+    )
 
 
 def to_read_schema(settings: AppSettings) -> SettingsRead:

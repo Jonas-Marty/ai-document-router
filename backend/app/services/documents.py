@@ -4,6 +4,7 @@ from sqlmodel import Session, col, or_, select
 
 from app.models import (
     AiConfiguration,
+    AppSettings,
     AuditAction,
     Document,
     DocumentStatus,
@@ -36,6 +37,7 @@ from app.services import (
     progress,
     searchable,
 )
+from app.services import settings as settings_service
 from app.services.audit import Actor
 from app.services.errors import NotFoundError, ValidationError
 from app.services.extraction import extension_of
@@ -167,20 +169,26 @@ def last_filed(session: Session, document: Document) -> LastFiledRead | None:
     )
 
 
-def earlier_copy(session: Session, user_id: str, content_hash: str) -> Document | None:
+def earlier_copy(session: Session, app_settings: AppSettings, content_hash: str) -> Document | None:
     """The document these exact bytes were found as before, if any.
 
     Matched on the hash it was found with as well as the current one: a scan filed with a
     grafted text layer has a new content_hash, but the scanner's original may be dropped in
     again. One with a proposal is preferred, since that is what can be reused; among those,
-    the most recent. Only the owner's documents, ever (SPEC 6.5).
+    the most recent. Only the owner's documents, ever (SPEC 6.5), and none outside today's
+    folders: its proposal was made for a setup the owner has moved away from.
     """
-    candidates = session.exec(
+    known = session.exec(
         select(Document).where(
-            Document.user_id == user_id,
+            Document.user_id == app_settings.user_id,
             or_(Document.original_hash == content_hash, Document.content_hash == content_hash),
         )
     ).all()
+    candidates = [
+        document
+        for document in known
+        if settings_service.in_current_folders(app_settings, document.webdav_path)
+    ]
     if not candidates:
         return None
     return max(
@@ -218,6 +226,10 @@ def same_file_as(session: Session, document: Document) -> SameFileRead | None:
         return None
     earlier = session.get(Document, document.same_file_as_id)
     if earlier is None or earlier.user_id != document.user_id:
+        return None
+    # Asked again here: the folders may have changed since the link was made.
+    app_settings = settings_service.get_settings(session, document.user_id)
+    if not settings_service.in_current_folders(app_settings, earlier.webdav_path):
         return None
     return SameFileRead(
         id=earlier.id,

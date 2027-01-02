@@ -14,7 +14,7 @@ from app.main import app
 from app.models import Document, DocumentStatus, OcrStatus, Proposal, ProposalStatus, User
 from app.services import progress, searchable
 from app.services.errors import NotFoundError
-from tests.conftest import signed_in_user_id
+from tests.conftest import signed_in_settings, signed_in_user_id
 
 
 def make_document(
@@ -87,6 +87,27 @@ class TestOwnership:
 
 
 class TestSameFile:
+    @pytest.fixture(autouse=True)
+    def folders(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            settings = signed_in_settings(session)
+            settings.allowed_root_folders = ["/Documents"]
+            session.add(settings)
+            session.commit()
+
+    def test_says_nothing_of_one_outside_todays_folders(self, client: TestClient) -> None:
+        with Session(db.engine) as session:
+            earlier = make_document("old.pdf", status=DocumentStatus.dismissed)
+            earlier.webdav_path = "/Old-Inbox/old.pdf"
+            session.add(earlier)
+            document = make_document("again.pdf")
+            document.same_file_as_id = earlier.id
+            session.add(document)
+            session.commit()
+            document_id = document.id
+
+        assert client.get(f"/api/v1/documents/{document_id}").json()["same_file_as"] is None
+
     def test_names_the_earlier_document_with_the_same_bytes(self, client: TestClient) -> None:
         with Session(db.engine) as session:
             earlier = make_document("old.pdf", status=DocumentStatus.moved)
