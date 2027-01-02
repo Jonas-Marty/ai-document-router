@@ -386,6 +386,38 @@ describe("ReviewPage", () => {
     expect(screen.queryByText(/would need to be created/)).not.toBeInTheDocument();
   });
 
+  it("keeps the similar names but holds Approve while a changed name is checked", async () => {
+    renderReview([SWISSCOM]);
+    const similar = [
+      { filename: "2026.04.18 Swiscom.pdf", created_at: null, size_bytes: 1, alike_count: 1 },
+    ];
+    let answer: (context: FolderContext) => void = () => {};
+    vi.mocked(apiClient.getFolderContext).mockImplementation((_path, filename) =>
+      filename === "taken.pdf"
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve({ ...FOLDER_CONTEXT, similar }),
+    );
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("File name");
+    const approve = screen.getByRole("button", { name: /approve & move/i });
+    await waitFor(() => expect(approve).toBeEnabled());
+
+    await user.clear(field);
+    await user.type(field, "taken");
+    await waitFor(() =>
+      expect(apiClient.getFolderContext).toHaveBeenCalledWith("/Documents/Finance", "taken.pdf"),
+    );
+
+    expect(approve).toBeDisabled();
+    expect(screen.getByText("2026.04.18 Swiscom.pdf")).toBeInTheDocument();
+
+    answer({ ...FOLDER_CONTEXT, similar, filename_collision: true });
+    expect(await screen.findByText(/already exists in this folder/)).toBeInTheDocument();
+    expect(approve).toBeDisabled();
+  });
+
   it("names the allowed folders when a typed folder is outside them", async () => {
     renderReview([SWISSCOM]);
     vi.mocked(apiClient.getFolderContext).mockImplementation(async (path) => {

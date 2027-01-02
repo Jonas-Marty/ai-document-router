@@ -342,7 +342,9 @@ export function ReviewForm({
     [settings?.filename_pattern],
   );
   const patternMismatch = patternRe !== null && name.length > 0 && !patternRe.test(name);
-  const collision = folderContext.data?.filename_collision ?? false;
+  // Kept data answers for the previous name, so it says nothing about this one.
+  const collision =
+    !folderContext.isPlaceholderData && (folderContext.data?.filename_collision ?? false);
 
   // Only what the check says about the path typed now: an answer for an earlier keystroke
   // would list the wrong folders.
