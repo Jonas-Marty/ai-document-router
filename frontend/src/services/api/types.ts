@@ -339,6 +339,35 @@ export interface CashflowLinkResult {
   message: string | null;
 }
 
+export const AGENT_ACCESS_LEVELS = ["read", "upload", "file"] as const;
+/** What an agent token may do; each level includes the ones before it. */
+export type AgentAccess = (typeof AGENT_ACCESS_LEVELS)[number];
+
+export interface AgentToken {
+  id: string;
+  name: string;
+  access: AgentAccess;
+  created_at: string;
+  expires_at: string | null; // null: until it is revoked
+  last_used_at: string | null;
+}
+
+export interface AgentTokens {
+  mcp_url: string;
+  tokens: AgentToken[];
+}
+
+export interface AgentTokenWrite {
+  name: string;
+  access: AgentAccess;
+  expires_in_days: number | null;
+}
+
+/** The answer to making one: the only time the token itself is sent. */
+export interface CreatedAgentToken extends AgentToken {
+  token: string;
+}
+
 /** The Cash-Flow connection. The token is write-only (CLAUDE.md rule 5). */
 export interface CashflowSettings {
   base_url: string;

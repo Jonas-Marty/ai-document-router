@@ -95,6 +95,7 @@ class AiThinking(enum.StrEnum):
 class AuditAction(enum.StrEnum):
     """Everything the audit log records (SPEC 6.7). Dotted so a category is a prefix."""
 
+    document_uploaded = "document.uploaded"
     document_ingested = "document.ingested"
     document_analyzed = "document.analyzed"
     document_compared = "document.compared"
@@ -127,6 +128,8 @@ class AuditAction(enum.StrEnum):
     auth_login = "auth.login"
     auth_login_failed = "auth.login_failed"
     auth_logout = "auth.logout"
+    agent_token_created = "agent_token.created"
+    agent_token_revoked = "agent_token.revoked"
 
 
 class Document(SQLModel, table=True):
@@ -688,6 +691,31 @@ class UserSession(SQLModel, table=True):
     created_at: datetime
     last_seen_at: datetime
     expires_at: datetime
+
+
+class AgentAccess(enum.StrEnum):
+    """What an agent token may do; each level includes the ones before it (SPEC 6.5b)."""
+
+    read = "read"
+    upload = "upload"
+    file = "file"
+
+
+class AgentToken(SQLModel, table=True):
+    """A token the owner made for their own agent (SPEC 6.5b). Like a session, only the
+    SHA-256 of it is kept: the token itself is shown once, when it is made."""
+
+    __tablename__ = "agent_token"
+
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    user_id: str = Field(foreign_key="user.id", index=True)
+    name: str
+    token_hash: str = Field(unique=True, index=True)
+    access: AgentAccess
+    created_at: datetime
+    # None: until it is revoked.
+    expires_at: datetime | None = None
+    last_used_at: datetime | None = None
 
 
 class OidcLogin(SQLModel, table=True):

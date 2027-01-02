@@ -69,6 +69,18 @@ class AuthenticationRequired(AppError):
     status_code = 401
 
 
+class AgentAccessDenied(AppError):
+    """The agent token is valid, but its level does not cover this."""
+
+    code = "agent_access_denied"
+    status_code = 403
+
+
+class TooLargeError(AppError):
+    code = "too_large"
+    status_code = 413
+
+
 class InvalidCredentials(AppError):
     """Wrong email or wrong password -- deliberately indistinguishable to the caller."""
 

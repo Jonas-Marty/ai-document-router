@@ -4,6 +4,8 @@ import type {
   Activity,
   AddCasesRequest,
   AddedCases,
+  AgentTokens,
+  AgentTokenWrite,
   AiEndpoint,
   AiEndpointWrite,
   AiModelsRequest,
@@ -37,6 +39,7 @@ import type {
   ConfigurationStepName,
   ConfigurationWrite,
   CostReport,
+  CreatedAgentToken,
   CreateFolderPathRequest,
   CreateFolderRequest,
   Credentials,
@@ -147,6 +150,9 @@ export interface ApiClient {
     offset: number,
     limit: number,
   ): Promise<AnalysisCostPage>;
+  getAgentTokens(): Promise<AgentTokens>;
+  createAgentToken(body: AgentTokenWrite): Promise<CreatedAgentToken>;
+  revokeAgentToken(id: string): Promise<void>;
   listAiEndpoints(): Promise<AiEndpoint[]>;
   getEndpointStatuses(): Promise<EndpointStatus[]>;
   createAiEndpoint(body: AiEndpointWrite): Promise<AiEndpoint>;
@@ -454,6 +460,18 @@ export class HttpApiClient implements ApiClient {
 
   listAiModels(body: AiModelsRequest): Promise<AiModelsResponse> {
     return this.request<AiModelsResponse>("POST", "/ai/models", body);
+  }
+
+  getAgentTokens(): Promise<AgentTokens> {
+    return this.request<AgentTokens>("GET", "/settings/agent-tokens");
+  }
+
+  createAgentToken(body: AgentTokenWrite): Promise<CreatedAgentToken> {
+    return this.request<CreatedAgentToken>("POST", "/settings/agent-tokens", body);
+  }
+
+  revokeAgentToken(id: string): Promise<void> {
+    return this.request<void>("DELETE", `/settings/agent-tokens/${id}`);
   }
 
   listAiEndpoints(): Promise<AiEndpoint[]> {

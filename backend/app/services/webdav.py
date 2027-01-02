@@ -419,10 +419,9 @@ class WebDavService:
     def replace(self, path: str, data: bytes, content_type: str | None = None) -> None:
         """Write bytes over a file that must already be there.
 
-        The only method in this module that sends content, and shaped so it cannot quietly
-        become a general-purpose upload: the destination has to exist already, so this can
-        replace a file but never create one somewhere unexpected, and there is no variant
-        that takes a folder and a name.
+        Shaped so it cannot quietly become a general-purpose upload: the destination has to
+        exist already, so this can replace a file but never create one somewhere unexpected.
+        `create` is its counterpart, which only ever makes a new one.
 
         Its one caller is approve's OCR write-back, replacing the file the MOVE put at this
         path moments earlier with a searchable copy of that same document. CLAUDE.md rule 2
@@ -447,6 +446,32 @@ class WebDavService:
             )
 
         # The file's size and etag changed, so the parent's cached listing is now wrong.
+        invalidate(parent_of(normalized), self._cache_namespace)
+
+    def create(self, path: str, data: bytes, content_type: str | None = None) -> None:
+        """Write a new file. Never overwrites -- an existing one raises WebDAVConflict.
+
+        Its one caller puts an agent's upload in the watch folder (poller.take_in). The check
+        webdav4 makes first is the nicer message; `If-None-Match: *` is the guarantee, since
+        the scanner can write the same name in between.
+        """
+        normalized = self._check(path)
+        headers = {"If-None-Match": "*"}
+        if content_type:
+            headers["Content-Type"] = content_type
+        with _translate_errors("create", normalized):
+            try:
+                self._client.upload_fileobj(
+                    io.BytesIO(data),
+                    self._wire(normalized),
+                    overwrite=False,
+                    size=len(data),
+                    headers=headers,
+                )
+            except HTTPError as exc:
+                if exc.status_code == 412:
+                    raise ResourceAlreadyExists(normalized) from exc
+                raise
         invalidate(parent_of(normalized), self._cache_namespace)
 
     def mkdir(self, path: str) -> None:

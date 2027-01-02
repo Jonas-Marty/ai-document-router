@@ -36,12 +36,18 @@ class Actor:
     def from_user(cls, user: User) -> "Actor":
         return cls(user_id=user.id, label=user.email)
 
+    @classmethod
+    def from_agent(cls, user: User, token_name: str) -> "Actor":
+        """The owner's agent: still their activity, but the log says it was not them."""
+        return cls(user_id=user.id, label=f"{user.email} via {token_name}")
+
 
 # What the Activity page's filter offers. Explicit lists rather than prefixes: "ai" is about
 # what the models did, which lives under document.*, while endpoint and chain edits are
 # configuration and read naturally next to the rest of Settings.
 CATEGORIES: dict[str, tuple[AuditAction, ...]] = {
     "documents": (
+        AuditAction.document_uploaded,
         AuditAction.document_ingested,
         AuditAction.document_relocated,
         AuditAction.document_gone,
@@ -73,6 +79,8 @@ CATEGORIES: dict[str, tuple[AuditAction, ...]] = {
         AuditAction.auth_login,
         AuditAction.auth_login_failed,
         AuditAction.auth_logout,
+        AuditAction.agent_token_created,
+        AuditAction.agent_token_revoked,
     ),
 }
 
